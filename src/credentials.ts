@@ -20,13 +20,13 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import axios from "axios";
 import { device } from "./data/phones.js";
 import {
   accountBaseUrl,
   applyAuth,
   baseHeaders,
   generateDeviceId,
+  requestJson,
 } from "./network.js";
 
 interface TemporaryTokenResponse {
@@ -77,14 +77,14 @@ async function getCrossDomainToken(
     {},
     installationId,
   );
-  const res = await axios.get(
+  return requestJson<TemporaryTokenResponse>(
     `${accountBaseUrl(domain)}/v1/token/crossDomain`,
     {
+      method: "GET",
       headers: auth.headers,
       params: auth.params,
     },
   );
-  return res.data as TemporaryTokenResponse;
 }
 
 /**
@@ -95,23 +95,23 @@ async function checkCredentials(
   options: CheckCredentialsOptions = {},
 ): Promise<CheckCredentialsResponse> {
   const auth = applyAuth(baseHeaders(), {}, installationId);
-  const res = await axios.post(
+  return requestJson<CheckCredentialsResponse>(
     `${accountBaseUrl(options.domain)}/v2.2/credentials/check`,
     {
-      reason: options.reason ?? "received_unauthorized",
-      device: {
-        deviceId: options.deviceId ?? generateDeviceId(16),
-        model: options.model ?? device.model,
-        manufacturer: options.manufacturer ?? device.manufacturer,
-      },
-      endpoint: null,
-    },
-    {
+      method: "POST",
       headers: auth.headers,
       params: auth.params,
+      body: {
+        reason: options.reason ?? "received_unauthorized",
+        device: {
+          deviceId: options.deviceId ?? generateDeviceId(16),
+          model: options.model ?? device.model,
+          manufacturer: options.manufacturer ?? device.manufacturer,
+        },
+        endpoint: null,
+      },
     },
   );
-  return res.data as CheckCredentialsResponse;
 }
 
 /**
@@ -121,12 +121,14 @@ async function exchangeCredentials(
   installationId: string,
   domain?: string,
 ): Promise<ExchangeCredentialsResponse> {
-  const res = await axios.post(
+  return requestJson<ExchangeCredentialsResponse>(
     `${accountBaseUrl(domain)}/v1/credentials/exchange`,
-    { installationId },
-    { headers: baseHeaders() },
+    {
+      method: "POST",
+      headers: baseHeaders(),
+      body: { installationId },
+    },
   );
-  return res.data as ExchangeCredentialsResponse;
 }
 
 export {

@@ -8,6 +8,36 @@ const GENDERS = {
     2: "FEMALE",
     3: "PREFER_NOT_TO_SAY",
 };
+// com.truecaller.search.v1.models.Badge
+const BADGES = {
+    0: "unknown",
+    2: "verified",
+    3: "premium",
+    4: "gold",
+    5: "user",
+    6: "priority",
+    7: "verified_business",
+    9: "verified_listing",
+    10: "known_sender",
+    11: "small_business",
+};
+// com.truecaller.search.v1.models.SpamType
+const SPAM_TYPES = {
+    0: "UNKNOWN",
+    1: "TOP_SPAMMER",
+    2: "SPAMMER",
+};
+// com.truecaller.search.v1.models.Employment.CompanyNameSource /
+// VerifiedNameSource
+const VERIFIED_NAME_SOURCES = {
+    0: "UNSPECIFIED",
+    1: "NATIONAL_ID",
+    2: "LINKEDIN",
+};
+const COMPANY_NAME_SOURCES = {
+    0: "UNSPECIFIED",
+    1: "LINKEDIN",
+};
 const ACCESS_LEVELS = {
     0: "UNKNOWN",
     1: "PUBLIC",
@@ -197,7 +227,9 @@ function readOpenPhone(bytes) {
             result.countryCode = id.countryCode;
             result.spamScore = id.spamScore;
             result.spamType =
-                id.spamType !== undefined ? String(id.spamType) : undefined;
+                id.spamType !== undefined
+                    ? (SPAM_TYPES[id.spamType] ?? String(id.spamType))
+                    : undefined;
         }
         else if (field === 2 && wire === 2) {
             result.carrier = reader.readString();
@@ -235,7 +267,9 @@ function readReadOnlyPhone(bytes, type) {
             result.countryCode = id.countryCode;
             result.spamScore = id.spamScore;
             result.spamType =
-                id.spamType !== undefined ? String(id.spamType) : undefined;
+                id.spamType !== undefined
+                    ? (SPAM_TYPES[id.spamType] ?? String(id.spamType))
+                    : undefined;
         }
         else {
             reader.skip(wire);
@@ -321,6 +355,222 @@ function readInternetAddress(bytes) {
     }
     return result;
 }
+/** yw40 SpamInfo (ContactDto.Contact.SpamInfo), contact field 19. */
+function readSpamInfo(bytes) {
+    const reader = new ProtoReader(bytes);
+    const result = {};
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 0) {
+            result.spamScore = reader.readInt32();
+        }
+        else if (field === 2 && wire === 0) {
+            const type = reader.readInt32();
+            result.spamType = SPAM_TYPES[type] ?? String(type);
+        }
+        else if (field === 3 && wire === 2) {
+            Object.assign(result, readSpamStats(reader.readBytes()));
+        }
+        else if (field === 4 && wire === 2) {
+            const packed = new ProtoReader(reader.readBytes());
+            result.spamCategories = [];
+            while (!packed.done) {
+                result.spamCategories.push(packed.readInt32());
+            }
+        }
+        else if (field === 4 && wire === 0) {
+            (result.spamCategories ??= []).push(reader.readInt32());
+        }
+        else if (field === 5 && wire === 0) {
+            result.spamVersion = reader.readInt32();
+        }
+        else {
+            reader.skip(wire);
+        }
+    }
+    return result;
+}
+/** kz40 SpamStats nested inside SpamInfo (field 3). */
+function readSpamStats(bytes) {
+    const reader = new ProtoReader(bytes);
+    const result = {};
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 0) {
+            result.numReports = reader.readInt32();
+        }
+        else if (field === 2 && wire === 0) {
+            result.numReports60Days = reader.readInt32();
+        }
+        else if (field === 3 && wire === 0) {
+            result.numSearches60Days = reader.readInt32();
+        }
+        else if (field === 5 && wire === 0) {
+            result.numCalls60Days = reader.readInt32();
+        }
+        else if (field === 6 && wire === 0) {
+            result.numCallsNotAnswered = reader.readInt32();
+        }
+        else if (field === 7 && wire === 0) {
+            result.numCallsAnswered = reader.readInt32();
+        }
+        else if (field === 9 && wire === 0) {
+            result.numMessages60Days = reader.readInt32();
+        }
+        else if (field === 11 && wire === 2) {
+            result.spammerType = reader.readString();
+        }
+        else {
+            reader.skip(wire);
+        }
+    }
+    return result;
+}
+/** lg30 contact-level SenderId scoring, contact field 27. */
+function readSenderIdScore(bytes) {
+    const reader = new ProtoReader(bytes);
+    const result = {};
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 5) {
+            result.spamScore = reader.readFloat();
+        }
+        else if (field === 2 && wire === 5) {
+            result.fraudScore = reader.readFloat();
+        }
+        else if (field === 3 && wire === 0) {
+            result.isNewSender = reader.readBool();
+        }
+        else if (field === 4 && wire === 0) {
+            result.isFraudExcluded = reader.readBool();
+        }
+        else if (field === 5 && wire === 0) {
+            result.isValidSpamScore = reader.readBool();
+        }
+        else if (field === 6 && wire === 0) {
+            result.batchTimestamp = Number(reader.readVarint());
+        }
+        else {
+            reader.skip(wire);
+        }
+    }
+    return result;
+}
+/** cv40 Source (ContactDto.Contact.Source), contact field 21. */
+function readSource(bytes) {
+    const reader = new ProtoReader(bytes);
+    const result = {};
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 2) {
+            result.id = reader.readString();
+        }
+        else if (field === 2 && wire === 2) {
+            result.url = reader.readString();
+        }
+        else if (field === 3 && wire === 2) {
+            result.logo = reader.readString();
+        }
+        else if (field === 4 && wire === 2) {
+            result.caption = reader.readString();
+        }
+        else {
+            reader.skip(wire);
+        }
+    }
+    return result;
+}
+/** i230 SearchWarning (ContactDto.Contact.SearchWarning), contact field 22. */
+function readSearchWarning(bytes) {
+    const reader = new ProtoReader(bytes);
+    const result = {};
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 2) {
+            result.id = reader.readString();
+        }
+        else if (field === 2 && wire === 2) {
+            result.ruleName = reader.readString();
+        }
+        else if (field === 3 && wire === 2) {
+            (result.features ??= []).push(readWarningFeature(reader.readBytes()));
+        }
+        else if (field === 4 && wire === 2) {
+            result.ruleId = reader.readString();
+        }
+        else {
+            reader.skip(wire);
+        }
+    }
+    return result;
+}
+/** ruj feature entry nested in SearchWarning (field 3); first string field. */
+function readWarningFeature(bytes) {
+    const reader = new ProtoReader(bytes);
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 2) {
+            return reader.readString();
+        }
+        reader.skip(wire);
+    }
+    return "";
+}
+/** snb CommentsStats (ContactDto.Contact.CommentsStats), contact field 24. */
+function readCommentsStats(bytes) {
+    const reader = new ProtoReader(bytes);
+    const result = {};
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 0) {
+            result.count = reader.readInt32();
+        }
+        else if (field === 2 && wire === 0) {
+            result.timestamp = Number(reader.readVarint());
+        }
+        else if (field === 3 && wire === 0) {
+            result.showComments = reader.readBool();
+        }
+        else {
+            reader.skip(wire);
+        }
+    }
+    return result;
+}
+/** b3i Employment (ContactDto.Contact.Employment), contact field 33. */
+function readEmployment(bytes) {
+    const reader = new ProtoReader(bytes);
+    const result = {};
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 2) {
+            result.companyName = reader.readString();
+        }
+        else if (field === 2 && wire === 2) {
+            result.jobTitle = reader.readString();
+        }
+        else if (field === 3 && wire === 0) {
+            const src = reader.readInt32();
+            result.source = COMPANY_NAME_SOURCES[src] ?? String(src);
+        }
+        else {
+            reader.skip(wire);
+        }
+    }
+    return result;
+}
+/** nth ElectedTag (ContactDto.Contact.ElectedTag), contact field 30. */
+function readElectedTag(bytes) {
+    const reader = new ProtoReader(bytes);
+    while (!reader.done) {
+        const { field, wire } = reader.readTag();
+        if (field === 1 && wire === 2) {
+            return reader.readString();
+        }
+        reader.skip(wire);
+    }
+    return "";
+}
 function readContact(bytes) {
     const reader = new ProtoReader(bytes);
     const contact = {
@@ -329,6 +579,9 @@ function readContact(bytes) {
         internetAddresses: [],
         badges: [],
         tags: [],
+        sources: [],
+        searchWarnings: [],
+        electedTags: [],
     };
     while (!reader.done) {
         const { field, wire } = reader.readTag();
@@ -431,23 +684,31 @@ function readContact(bytes) {
                     reader.skip(wire);
                 }
                 break;
-            case 16:
+            case 16: {
+                const mapBadge = (value) => BADGES[value] ?? String(value);
                 if (wire === 2) {
                     const packed = new ProtoReader(reader.readBytes());
                     while (!packed.done) {
-                        contact.badges?.push(Number(packed.readVarint()));
+                        contact.badges?.push(mapBadge(Number(packed.readVarint())));
                     }
                 }
                 else if (wire === 0) {
-                    contact.badges?.push(Number(reader.readVarint()));
+                    contact.badges?.push(mapBadge(Number(reader.readVarint())));
                 }
                 else {
                     reader.skip(wire);
                 }
                 break;
+            }
             case 17:
                 if (wire === 2)
                     contact.tags?.push(reader.readString());
+                else
+                    reader.skip(wire);
+                break;
+            case 19:
+                if (wire === 2)
+                    contact.spamInfo = readSpamInfo(reader.readBytes());
                 else
                     reader.skip(wire);
                 break;
@@ -457,9 +718,43 @@ function readContact(bytes) {
                 else
                     reader.skip(wire);
                 break;
+            case 21:
+                if (wire === 2)
+                    contact.sources?.push(readSource(reader.readBytes()));
+                else
+                    reader.skip(wire);
+                break;
+            case 22:
+                if (wire === 2) {
+                    contact.searchWarnings?.push(readSearchWarning(reader.readBytes()));
+                }
+                else {
+                    reader.skip(wire);
+                }
+                break;
+            case 24:
+                if (wire === 2) {
+                    contact.commentsStats = readCommentsStats(reader.readBytes());
+                }
+                else {
+                    reader.skip(wire);
+                }
+                break;
+            case 25:
+                if (wire === 0)
+                    contact.nameSource = reader.readInt32();
+                else
+                    reader.skip(wire);
+                break;
             case 26:
                 if (wire === 0)
                     contact.manualCallerIdPrompt = reader.readBool();
+                else
+                    reader.skip(wire);
+                break;
+            case 27:
+                if (wire === 2)
+                    contact.senderId = readSenderIdScore(reader.readBytes());
                 else
                     reader.skip(wire);
                 break;
@@ -472,6 +767,28 @@ function readContact(bytes) {
             case 29:
                 if (wire === 0)
                     contact.isFraud = reader.readBool();
+                else
+                    reader.skip(wire);
+                break;
+            case 30:
+                if (wire === 2)
+                    contact.electedTags?.push(readElectedTag(reader.readBytes()));
+                else
+                    reader.skip(wire);
+                break;
+            case 32:
+                if (wire === 0) {
+                    const src = reader.readInt32();
+                    contact.verifiedNameSource =
+                        VERIFIED_NAME_SOURCES[src] ?? String(src);
+                }
+                else {
+                    reader.skip(wire);
+                }
+                break;
+            case 33:
+                if (wire === 2)
+                    contact.employment = readEmployment(reader.readBytes());
                 else
                     reader.skip(wire);
                 break;

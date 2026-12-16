@@ -19,7 +19,7 @@ exports.bulkSearch = exports.search = void 0;
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 const awesome_phonenumber_1 = require("awesome-phonenumber");
-const xml2js_1 = require("xml2js");
+const xml_js_1 = require("./xml.js");
 const json_to_plain_text_1 = require("json-to-plain-text");
 const json_to_pretty_yaml_1 = require("json-to-pretty-yaml");
 const countries_js_1 = require("./data/countries.js");
@@ -70,9 +70,7 @@ class Format {
     }
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     xml(color = false) {
-        const builder = new xml2js_1.Builder();
-        const xml = builder.buildObject(JSON.parse(JSON.stringify(this.json())));
-        return xml;
+        return (0, xml_js_1.buildXml)(JSON.parse(JSON.stringify(this.json())));
     }
     yaml(color = false) {
         return (0, json_to_pretty_yaml_1.stringify)(JSON.parse(JSON.stringify(this.json())), color);

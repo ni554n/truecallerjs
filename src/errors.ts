@@ -20,8 +20,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import axios from "axios";
-
 interface ApiErrorBody {
   status?: number;
   message?: string;
@@ -185,18 +183,9 @@ function normalizeApiError(error: unknown): TruecallerApiError {
     return error;
   }
 
-  if (axios.isAxiosError(error)) {
-    return createApiError(
-      error.response?.status,
-      error.response?.statusText,
-      error.response?.headers,
-      error.response?.data,
-      error.message,
-    );
-  }
-
   if (error instanceof Error) {
-    return new TruecallerApiError(error.message);
+    // fetch() rejects with a TypeError for network/DNS/connection failures.
+    return new TruecallerApiError(error.message, { body: error });
   }
 
   return new TruecallerApiError(String(error));

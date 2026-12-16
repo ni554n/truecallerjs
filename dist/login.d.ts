@@ -24,6 +24,10 @@ interface LoginOptions {
     changeNumber?: boolean;
     tcToken?: string;
     token?: string;
+    /** Explicit privacy region override (e.g. "region-c" for consenting US users). */
+    region?: string;
+    /** Opt a US number into Region C (requires in-app consent on a real device). */
+    regionCConsent?: boolean;
 }
 /**
  * Login to Truecaller.

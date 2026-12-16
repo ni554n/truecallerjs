@@ -21,6 +21,7 @@ TruecallerJS is built to simplify the process of fetching phone number details. 
 - **Phone Number Lookup**: Retrieve detailed information about a phone number, including the owner's name, location, and more.
 
 - **Support for Node.js, JavaScript, and TypeScript**: TruecallerJS can be used in Node.js projects, as well as in JavaScript and TypeScript applications.
+- **Runs anywhere `fetch` runs**: the core library has no Node-only dependencies, so it works natively on Cloudflare Workers, Deno, Bun, browsers and Node.js (>=18). See [Cloudflare Workers](#cloudflare-workers).
 - **Simple and Lightweight**: TruecallerJS is designed to be easy to use and lightweight.
 
 ## Table of Contents
@@ -36,6 +37,8 @@ TruecallerJS is built to simplify the process of fetching phone number details. 
   - [Usage](#usage)
     - [Simple Example](#simple-example)
     - [Bulk Search on Multiple Phone Numbers](#bulk-search-on-multiple-phone-numbers)
+  - [Cloudflare Workers](#cloudflare-workers)
+  - [Regions](#regions)
   - [Disclaimer](#disclaimer)
   - [Contributing](#contributing)
   - [License](#license)
@@ -209,6 +212,41 @@ In this example, the `truecallerjs.bulkSearch()` function is used to perform bul
 > **Note** : Make sure to log in using the `truecallerjs login` command, or import an existing InstallationId with `truecallerjs login -i`, and obtain your installation ID using the `truecallerjs -i` command.
 
 For more details and additional functionalities, please refer to the [documentation](https://github.com/sumithemmadi/truecallerjs/tree/main/docs), including the process for logging in and obtaining the installation ID.
+
+## Cloudflare Workers
+
+The core library (`login`, `verifyOtp`, `search`, `bulkSearch`, `getCrossDomainToken`, `checkCredentials`, `exchangeCredentials`) uses the WHATWG `fetch` API and ships with **no Node-only dependencies**, so it runs unchanged on Cloudflare Workers, Deno, Bun and browsers.
+
+```ts
+import { search } from "truecallerjs";
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const result = await search({
+      number: "+919912345678",
+      countryCode: "IN",
+      installationId: env.TRUECALLER_INSTALLATION_ID,
+    });
+    return Response.json(result.json());
+  },
+};
+```
+
+Notes:
+
+- Store the `installationId` in a Worker secret (`wrangler secret put TRUECALLER_INSTALLATION_ID`), not in code.
+- `result.json()` works everywhere. The optional `result.xml()`, `result.yaml()` and `result.text()` formatters are pure JavaScript and also run on Workers.
+- The CLI (`truecallerjs` binary) is Node-only — it uses `fs`/`inquirer`/`yargs` to store credentials — and is not part of the Workers-compatible surface.
+- `search()` accepts an optional `retry` count to transparently wait out `HTTP 429` rate limits (it honours the `Retry-After` header and the API's `nextCallDuration`).
+
+## Regions
+
+`truecallerjs` routes each request to the correct regional Truecaller host and privacy region, mirroring the Android client:
+
+- **Domains**: Region‑1 (EU/EEA) countries use the `*-eu` hosts; everywhere else uses `*-noneu`.
+- **Privacy regions**: `region-1` (EU/EEA), `region-za` (South Africa), `region-br` (Brazil), `region-c` (US, consent‑gated) and `region-2` (rest of world).
+
+The domain and privacy region are derived automatically from the phone number's country. US numbers default to `region-2`; to opt a consenting US user into Region C, pass `regionCConsent: true` (or set `region`/`domain` explicitly) to `login()`.
 
 ## Disclaimer
 

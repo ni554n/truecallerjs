@@ -1,8 +1,5 @@
 "use strict";
 // MIT License
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.exchangeCredentials = exports.checkCredentials = exports.getCrossDomainToken = void 0;
 // Copyright (c) 2021 Emmadi Sumith Kumar
@@ -21,7 +18,6 @@ exports.exchangeCredentials = exports.checkCredentials = exports.getCrossDomainT
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-const axios_1 = __importDefault(require("axios"));
 const phones_js_1 = require("./data/phones.js");
 const network_js_1 = require("./network.js");
 /**
@@ -29,11 +25,11 @@ const network_js_1 = require("./network.js");
  */
 async function getCrossDomainToken(installationId, domain) {
     const auth = (0, network_js_1.applyAuth)((0, network_js_1.baseHeaders)(), {}, installationId);
-    const res = await axios_1.default.get(`${(0, network_js_1.accountBaseUrl)(domain)}/v1/token/crossDomain`, {
+    return (0, network_js_1.requestJson)(`${(0, network_js_1.accountBaseUrl)(domain)}/v1/token/crossDomain`, {
+        method: "GET",
         headers: auth.headers,
         params: auth.params,
     });
-    return res.data;
 }
 exports.getCrossDomainToken = getCrossDomainToken;
 /**
@@ -41,26 +37,30 @@ exports.getCrossDomainToken = getCrossDomainToken;
  */
 async function checkCredentials(installationId, options = {}) {
     const auth = (0, network_js_1.applyAuth)((0, network_js_1.baseHeaders)(), {}, installationId);
-    const res = await axios_1.default.post(`${(0, network_js_1.accountBaseUrl)(options.domain)}/v2.2/credentials/check`, {
-        reason: options.reason ?? "received_unauthorized",
-        device: {
-            deviceId: options.deviceId ?? (0, network_js_1.generateDeviceId)(16),
-            model: options.model ?? phones_js_1.device.model,
-            manufacturer: options.manufacturer ?? phones_js_1.device.manufacturer,
-        },
-        endpoint: null,
-    }, {
+    return (0, network_js_1.requestJson)(`${(0, network_js_1.accountBaseUrl)(options.domain)}/v2.2/credentials/check`, {
+        method: "POST",
         headers: auth.headers,
         params: auth.params,
+        body: {
+            reason: options.reason ?? "received_unauthorized",
+            device: {
+                deviceId: options.deviceId ?? (0, network_js_1.generateDeviceId)(16),
+                model: options.model ?? phones_js_1.device.model,
+                manufacturer: options.manufacturer ?? phones_js_1.device.manufacturer,
+            },
+            endpoint: null,
+        },
     });
-    return res.data;
 }
 exports.checkCredentials = checkCredentials;
 /**
  * Mirrors db.c / fb.i: POST /v1/credentials/exchange
  */
 async function exchangeCredentials(installationId, domain) {
-    const res = await axios_1.default.post(`${(0, network_js_1.accountBaseUrl)(domain)}/v1/credentials/exchange`, { installationId }, { headers: (0, network_js_1.baseHeaders)() });
-    return res.data;
+    return (0, network_js_1.requestJson)(`${(0, network_js_1.accountBaseUrl)(domain)}/v1/credentials/exchange`, {
+        method: "POST",
+        headers: (0, network_js_1.baseHeaders)(),
+        body: { installationId },
+    });
 }
 exports.exchangeCredentials = exchangeCredentials;

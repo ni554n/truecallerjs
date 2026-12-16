@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 import { parsePhoneNumber } from "awesome-phonenumber";
-import { Builder } from "xml2js";
+import { buildXml } from "./xml.js";
 import { jsonToPlainText } from "json-to-plain-text";
 import { stringify as yamlStringify } from "json-to-pretty-yaml";
 import { countries } from "./data/countries.js";
@@ -152,9 +152,7 @@ class Format {
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   public xml(color = false): string {
-    const builder = new Builder();
-    const xml = builder.buildObject(JSON.parse(JSON.stringify(this.json())));
-    return xml;
+    return buildXml(JSON.parse(JSON.stringify(this.json())));
   }
 
   public yaml(color = false): string {

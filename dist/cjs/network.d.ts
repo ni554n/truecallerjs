@@ -1,8 +1,8 @@
-export declare const APP_VERSION = "26.49.9";
-export declare const APP_VERSION_CODE = 2649009;
+export declare const APP_VERSION = "26.48.7";
+export declare const APP_VERSION_CODE = 2648007;
 export declare const APP_MAJOR_VERSION = 26;
-export declare const APP_MINOR_VERSION = 49;
-export declare const APP_BUILD_VERSION = 9;
+export declare const APP_MINOR_VERSION = 48;
+export declare const APP_BUILD_VERSION = 7;
 export declare const APP_STORE = "GOOGLE_PLAY";
 export declare const CLIENT_SECRET = "lvc22mp3l1sfv6ujg83rd17btt";
 export declare const DEFAULT_OS_VERSION = "10";
@@ -30,10 +30,21 @@ export declare function accountBaseUrl(domain?: string | null): string;
  * search5-eu / search5-noneu.
  */
 export declare function searchBaseUrl(domain?: string | null): string;
+/** Privacy regions accepted by the account backend (SendTokenRequestDto). */
+export type PrivacyRegion = "region-1" | "region-c" | "region-za" | "region-br" | "region-2";
 /**
- * Privacy region sent in SendTokenRequestDto. Mirrors wry.f -> ko00 rules.
+ * Privacy region sent in SendTokenRequestDto. Mirrors kly.f -> qh00.b in the
+ * APK, whose precedence is: Region C (US, consent-gated) > ZA > BR > Region 1 >
+ * Region 2 (rest of world).
+ *
+ * Region C only applies to US numbers once the user has accepted the Region C
+ * terms in-app ("region_c_accepted"). A library caller cannot assert that
+ * consent, so US defaults to region-2; pass `{ regionCConsent: true }` to opt a
+ * US number into region-c explicitly.
  */
-export declare function getPrivacyRegion(countryCode?: string | null): string;
+export declare function getPrivacyRegion(countryCode?: string | null, options?: {
+    regionCConsent?: boolean;
+}): PrivacyRegion;
 export declare function generateDeviceId(length?: number): string;
 export interface DeviceInfo {
     manufacturer: string;
@@ -80,3 +91,16 @@ export declare function applyAuth(headers: Record<string, string>, params: Recor
     headers: Record<string, string>;
     params: Record<string, string | number>;
 };
+export interface JsonRequestOptions {
+    method?: "GET" | "POST" | "PUT";
+    headers?: Record<string, string>;
+    params?: Record<string, string | number>;
+    body?: unknown;
+}
+/**
+ * Minimal `fetch`-based JSON transport used by the account/onboarding and
+ * credentials endpoints. Using the WHATWG `fetch` API (instead of axios) keeps
+ * the core library free of Node-only dependencies so it runs natively on
+ * Cloudflare Workers, Deno, Bun and browsers as well as Node.js (>=18).
+ */
+export declare function requestJson<T = unknown>(url: string, options?: JsonRequestOptions): Promise<T>;

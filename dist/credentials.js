@@ -15,44 +15,47 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-import axios from "axios";
 import { device } from "./data/phones.js";
-import { accountBaseUrl, applyAuth, baseHeaders, generateDeviceId, } from "./network.js";
+import { accountBaseUrl, applyAuth, baseHeaders, generateDeviceId, requestJson, } from "./network.js";
 /**
  * Mirrors v670: GET /v1/token/crossDomain
  */
 async function getCrossDomainToken(installationId, domain) {
     const auth = applyAuth(baseHeaders(), {}, installationId);
-    const res = await axios.get(`${accountBaseUrl(domain)}/v1/token/crossDomain`, {
+    return requestJson(`${accountBaseUrl(domain)}/v1/token/crossDomain`, {
+        method: "GET",
         headers: auth.headers,
         params: auth.params,
     });
-    return res.data;
 }
 /**
  * Mirrors db.a / fb.m: POST /v2.2/credentials/check
  */
 async function checkCredentials(installationId, options = {}) {
     const auth = applyAuth(baseHeaders(), {}, installationId);
-    const res = await axios.post(`${accountBaseUrl(options.domain)}/v2.2/credentials/check`, {
-        reason: options.reason ?? "received_unauthorized",
-        device: {
-            deviceId: options.deviceId ?? generateDeviceId(16),
-            model: options.model ?? device.model,
-            manufacturer: options.manufacturer ?? device.manufacturer,
-        },
-        endpoint: null,
-    }, {
+    return requestJson(`${accountBaseUrl(options.domain)}/v2.2/credentials/check`, {
+        method: "POST",
         headers: auth.headers,
         params: auth.params,
+        body: {
+            reason: options.reason ?? "received_unauthorized",
+            device: {
+                deviceId: options.deviceId ?? generateDeviceId(16),
+                model: options.model ?? device.model,
+                manufacturer: options.manufacturer ?? device.manufacturer,
+            },
+            endpoint: null,
+        },
     });
-    return res.data;
 }
 /**
  * Mirrors db.c / fb.i: POST /v1/credentials/exchange
  */
 async function exchangeCredentials(installationId, domain) {
-    const res = await axios.post(`${accountBaseUrl(domain)}/v1/credentials/exchange`, { installationId }, { headers: baseHeaders() });
-    return res.data;
+    return requestJson(`${accountBaseUrl(domain)}/v1/credentials/exchange`, {
+        method: "POST",
+        headers: baseHeaders(),
+        body: { installationId },
+    });
 }
 export { getCrossDomainToken, checkCredentials, exchangeCredentials, };

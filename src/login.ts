@@ -20,7 +20,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import axios from "axios";
 import { parsePhoneNumber } from "awesome-phonenumber";
 import { device } from "./data/phones.js";
 import {
@@ -30,6 +29,7 @@ import {
   buildInstallationDetails,
   getKnownDomainForCountry,
   getPrivacyRegion,
+  requestJson,
 } from "./network.js";
 
 interface LoginResponse {
@@ -59,6 +59,10 @@ interface LoginOptions {
   changeNumber?: boolean;
   tcToken?: string;
   token?: string;
+  /** Explicit privacy region override (e.g. "region-c" for consenting US users). */
+  region?: string;
+  /** Opt a US number into Region C (requires in-app consent on a real device). */
+  regionCConsent?: boolean;
 }
 
 /**
@@ -87,7 +91,11 @@ async function login(
     dialingCode: pn.countryCode,
     sequenceNo: options.sequenceNo ?? 1,
     changeNumber: options.changeNumber ?? false,
-    region: getPrivacyRegion(pn.regionCode),
+    region:
+      options.region ??
+      getPrivacyRegion(pn.regionCode, {
+        regionCConsent: options.regionCConsent,
+      }),
     installationDetails: buildInstallationDetails(device, {
       deviceId: options.deviceId,
       osVersion: options.osVersion,
@@ -100,14 +108,12 @@ async function login(
   }
   const auth = applyAuth(headers, {}, options.token);
 
-  const res = await axios({
+  return requestJson<LoginResponse>(postUrl, {
     method: "POST",
     headers: auth.headers,
     params: auth.params,
-    url: postUrl,
-    data,
+    body: data,
   });
-  return res.data as LoginResponse;
 }
 
 export { login };

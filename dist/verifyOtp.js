@@ -17,8 +17,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 import { parsePhoneNumber } from "awesome-phonenumber";
-import axios from "axios";
-import { accountBaseUrl, baseHeaders } from "./network.js";
+import { accountBaseUrl, baseHeaders, requestJson } from "./network.js";
 /**
  * Verifying mobile number with OTP
  *
@@ -45,13 +44,10 @@ async function verifyOtp(phonenumber, json_data, otp) {
         verifiedSim: null,
         simSubscriptionIds: [],
     };
-    const options = {
+    return requestJson(`${accountBaseUrl(json_data?.domain)}/v1/verifyOnboardingOtp`, {
         method: "POST",
         headers: baseHeaders(),
-        url: `${accountBaseUrl(json_data?.domain)}/v1/verifyOnboardingOtp`,
-        data: postData,
-    };
-    const res = await axios(options);
-    return res.data;
+        body: postData,
+    });
 }
 export { verifyOtp };

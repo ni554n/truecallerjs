@@ -22,8 +22,7 @@
 // SOFTWARE.
 
 import { parsePhoneNumber } from "awesome-phonenumber";
-import axios, { AxiosRequestConfig } from "axios";
-import { accountBaseUrl, baseHeaders } from "./network.js";
+import { accountBaseUrl, baseHeaders, requestJson } from "./network.js";
 
 /**
  * Verifying mobile number with OTP
@@ -56,15 +55,14 @@ async function verifyOtp(
     simSubscriptionIds: [],
   };
 
-  const options: AxiosRequestConfig = {
-    method: "POST",
-    headers: baseHeaders(),
-    url: `${accountBaseUrl(json_data?.domain)}/v1/verifyOnboardingOtp`,
-    data: postData,
-  };
-
-  const res = await axios(options);
-  return res.data;
+  return requestJson<object>(
+    `${accountBaseUrl(json_data?.domain)}/v1/verifyOnboardingOtp`,
+    {
+      method: "POST",
+      headers: baseHeaders(),
+      body: postData,
+    },
+  );
 }
 
 export { verifyOtp };

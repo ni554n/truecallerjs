@@ -37,6 +37,51 @@ export interface DecodedInternetAddress {
     caption?: string;
     type?: string;
 }
+export interface DecodedSpamInfo {
+    spamScore?: number;
+    spamType?: string;
+    spamCategories?: number[];
+    spamVersion?: number;
+    numReports?: number;
+    numReports60Days?: number;
+    numSearches60Days?: number;
+    numCalls60Days?: number;
+    numCallsAnswered?: number;
+    numCallsNotAnswered?: number;
+    numMessages60Days?: number;
+    spammerType?: string;
+}
+/** Contact-level sender/fraud scoring (ContactDto.Contact.SenderId, field 27). */
+export interface DecodedSenderId {
+    spamScore?: number;
+    fraudScore?: number;
+    isNewSender?: boolean;
+    isFraudExcluded?: boolean;
+    isValidSpamScore?: boolean;
+    batchTimestamp?: number;
+}
+export interface DecodedSource {
+    id?: string;
+    url?: string;
+    logo?: string;
+    caption?: string;
+}
+export interface DecodedEmployment {
+    companyName?: string;
+    jobTitle?: string;
+    source?: string;
+}
+export interface DecodedSearchWarning {
+    id?: string;
+    ruleName?: string;
+    ruleId?: string;
+    features?: string[];
+}
+export interface DecodedCommentsStats {
+    count?: number;
+    timestamp?: number;
+    showComments?: boolean;
+}
 export interface DecodedContact {
     id?: string;
     name?: string;
@@ -53,8 +98,17 @@ export interface DecodedContact {
     phones?: DecodedPhone[];
     addresses?: DecodedAddress[];
     internetAddresses?: DecodedInternetAddress[];
-    badges?: number[];
+    badges?: string[];
     tags?: string[];
+    spamInfo?: DecodedSpamInfo;
+    senderId?: DecodedSenderId;
+    sources?: DecodedSource[];
+    searchWarnings?: DecodedSearchWarning[];
+    commentsStats?: DecodedCommentsStats;
+    employment?: DecodedEmployment;
+    electedTags?: string[];
+    nameSource?: number;
+    verifiedNameSource?: string;
     cacheTtl?: number;
     manualCallerIdPrompt?: boolean;
     category?: number;

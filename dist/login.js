@@ -15,10 +15,9 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-import axios from "axios";
 import { parsePhoneNumber } from "awesome-phonenumber";
 import { device } from "./data/phones.js";
-import { accountBaseUrl, applyAuth, baseHeaders, buildInstallationDetails, getKnownDomainForCountry, getPrivacyRegion, } from "./network.js";
+import { accountBaseUrl, applyAuth, baseHeaders, buildInstallationDetails, getKnownDomainForCountry, getPrivacyRegion, requestJson, } from "./network.js";
 /**
  * Login to Truecaller.
  *
@@ -39,7 +38,10 @@ async function login(phoneNumber, options = {}) {
         dialingCode: pn.countryCode,
         sequenceNo: options.sequenceNo ?? 1,
         changeNumber: options.changeNumber ?? false,
-        region: getPrivacyRegion(pn.regionCode),
+        region: options.region ??
+            getPrivacyRegion(pn.regionCode, {
+                regionCConsent: options.regionCConsent,
+            }),
         installationDetails: buildInstallationDetails(device, {
             deviceId: options.deviceId,
             osVersion: options.osVersion,
@@ -50,13 +52,11 @@ async function login(phoneNumber, options = {}) {
         headers["X-TC-Token"] = options.tcToken;
     }
     const auth = applyAuth(headers, {}, options.token);
-    const res = await axios({
+    return requestJson(postUrl, {
         method: "POST",
         headers: auth.headers,
         params: auth.params,
-        url: postUrl,
-        data,
+        body: data,
     });
-    return res.data;
 }
 export { login };
