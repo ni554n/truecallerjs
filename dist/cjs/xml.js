@@ -39,9 +39,7 @@ function escapeText(value) {
         .replace(/>/g, "&gt;");
 }
 function isPlainObject(value) {
-    return (typeof value === "object" &&
-        value !== null &&
-        !Array.isArray(value));
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function indentOf(depth) {
     return "  ".repeat(depth);
@@ -52,9 +50,7 @@ function renderNode(name, value, depth) {
     }
     if (Array.isArray(value)) {
         // Repeat the element once per item, matching xml2js.
-        return value
-            .map((item) => renderNode(name, item, depth))
-            .join("\n");
+        return value.map((item) => renderNode(name, item, depth)).join("\n");
     }
     if (isPlainObject(value)) {
         const inner = renderEntries(value, depth + 1);

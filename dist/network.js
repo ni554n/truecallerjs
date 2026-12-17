@@ -156,13 +156,18 @@ export function getPrivacyRegion(countryCode, options) {
     }
     return "region-2";
 }
+/**
+ * Random lowercase hex device ID, like Settings.Secure.ANDROID_ID. Uses the
+ * Web Crypto API (available in Node >=18, Workers, Deno, Bun and browsers).
+ */
 export function generateDeviceId(length = 16) {
-    const chars = "0123456789abcdef";
+    const bytes = new Uint8Array(Math.ceil(length / 2));
+    globalThis.crypto.getRandomValues(bytes);
     let result = "";
-    for (let i = 0; i < length; i += 1) {
-        result += chars.charAt(Math.floor(Math.random() * chars.length));
+    for (const byte of bytes) {
+        result += byte.toString(16).padStart(2, "0");
     }
-    return result;
+    return result.slice(0, length);
 }
 export function buildInstallationDetails(device, options) {
     return {
@@ -217,6 +222,17 @@ export function applyAuth(headers, params, token) {
             encoding: "json",
         },
     };
+}
+/**
+ * Throws before any network call when no credential was supplied, instead of
+ * sending an unauthenticated request that the API rejects.
+ */
+export function requireCredential(value, name = "installationId") {
+    const credential = typeof value === "string" ? value.trim() : "";
+    if (credential.length === 0) {
+        throw new TypeError(`A Truecaller ${name} is required. Log in (or import an existing installationId) first.`);
+    }
+    return credential;
 }
 /**
  * Minimal `fetch`-based JSON transport used by the account/onboarding and

@@ -1,7 +1,7 @@
 "use strict";
 // MIT License
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.requestJson = exports.applyAuth = exports.baseHeaders = exports.buildInstallationDetails = exports.generateDeviceId = exports.getPrivacyRegion = exports.searchBaseUrl = exports.accountBaseUrl = exports.getKnownDomainForCountry = exports.normalizeDomain = exports.USER_AGENT = exports.DEFAULT_OS_VERSION = exports.CLIENT_SECRET = exports.APP_STORE = exports.APP_BUILD_VERSION = exports.APP_MINOR_VERSION = exports.APP_MAJOR_VERSION = exports.APP_VERSION_CODE = exports.APP_VERSION = void 0;
+exports.requestJson = exports.requireCredential = exports.applyAuth = exports.baseHeaders = exports.buildInstallationDetails = exports.generateDeviceId = exports.getPrivacyRegion = exports.searchBaseUrl = exports.accountBaseUrl = exports.getKnownDomainForCountry = exports.normalizeDomain = exports.USER_AGENT = exports.DEFAULT_OS_VERSION = exports.CLIENT_SECRET = exports.APP_STORE = exports.APP_BUILD_VERSION = exports.APP_MINOR_VERSION = exports.APP_MAJOR_VERSION = exports.APP_VERSION_CODE = exports.APP_VERSION = void 0;
 // Copyright (c) 2021 Emmadi Sumith Kumar
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -164,13 +164,18 @@ function getPrivacyRegion(countryCode, options) {
     return "region-2";
 }
 exports.getPrivacyRegion = getPrivacyRegion;
+/**
+ * Random lowercase hex device ID, like Settings.Secure.ANDROID_ID. Uses the
+ * Web Crypto API (available in Node >=18, Workers, Deno, Bun and browsers).
+ */
 function generateDeviceId(length = 16) {
-    const chars = "0123456789abcdef";
+    const bytes = new Uint8Array(Math.ceil(length / 2));
+    globalThis.crypto.getRandomValues(bytes);
     let result = "";
-    for (let i = 0; i < length; i += 1) {
-        result += chars.charAt(Math.floor(Math.random() * chars.length));
+    for (const byte of bytes) {
+        result += byte.toString(16).padStart(2, "0");
     }
-    return result;
+    return result.slice(0, length);
 }
 exports.generateDeviceId = generateDeviceId;
 function buildInstallationDetails(device, options) {
@@ -230,6 +235,18 @@ function applyAuth(headers, params, token) {
     };
 }
 exports.applyAuth = applyAuth;
+/**
+ * Throws before any network call when no credential was supplied, instead of
+ * sending an unauthenticated request that the API rejects.
+ */
+function requireCredential(value, name = "installationId") {
+    const credential = typeof value === "string" ? value.trim() : "";
+    if (credential.length === 0) {
+        throw new TypeError(`A Truecaller ${name} is required. Log in (or import an existing installationId) first.`);
+    }
+    return credential;
+}
+exports.requireCredential = requireCredential;
 /**
  * Minimal `fetch`-based JSON transport used by the account/onboarding and
  * credentials endpoints. Using the WHATWG `fetch` API (instead of axios) keeps

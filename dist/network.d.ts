@@ -45,6 +45,10 @@ export type PrivacyRegion = "region-1" | "region-c" | "region-za" | "region-br" 
 export declare function getPrivacyRegion(countryCode?: string | null, options?: {
     regionCConsent?: boolean;
 }): PrivacyRegion;
+/**
+ * Random lowercase hex device ID, like Settings.Secure.ANDROID_ID. Uses the
+ * Web Crypto API (available in Node >=18, Workers, Deno, Bun and browsers).
+ */
 export declare function generateDeviceId(length?: number): string;
 export interface DeviceInfo {
     manufacturer: string;
@@ -91,6 +95,11 @@ export declare function applyAuth(headers: Record<string, string>, params: Recor
     headers: Record<string, string>;
     params: Record<string, string | number>;
 };
+/**
+ * Throws before any network call when no credential was supplied, instead of
+ * sending an unauthenticated request that the API rejects.
+ */
+export declare function requireCredential(value: string | null | undefined, name?: string): string;
 export interface JsonRequestOptions {
     method?: "GET" | "POST" | "PUT";
     headers?: Record<string, string>;

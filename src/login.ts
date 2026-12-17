@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 import { parsePhoneNumber } from "awesome-phonenumber";
-import { device } from "./data/phones.js";
+import { device as defaultDevice, type DeviceIdentity } from "./data/phones.js";
 import {
   accountBaseUrl,
   applyAuth,
@@ -53,7 +53,14 @@ interface LoginResponse {
 
 interface LoginOptions {
   domain?: string;
+  /**
+   * Persistent device identity from `createDevice()`. Reuse the same one for
+   * every call on an account; it overrides deviceId/manufacturer/model.
+   */
+  device?: DeviceIdentity;
   deviceId?: string;
+  manufacturer?: string;
+  model?: string;
   osVersion?: string;
   sequenceNo?: number;
   changeNumber?: boolean;
@@ -96,10 +103,19 @@ async function login(
       getPrivacyRegion(pn.regionCode, {
         regionCConsent: options.regionCConsent,
       }),
-    installationDetails: buildInstallationDetails(device, {
-      deviceId: options.deviceId,
-      osVersion: options.osVersion,
-    }),
+    installationDetails: buildInstallationDetails(
+      {
+        manufacturer:
+          options.device?.manufacturer ??
+          options.manufacturer ??
+          defaultDevice.manufacturer,
+        model: options.device?.model ?? options.model ?? defaultDevice.model,
+      },
+      {
+        deviceId: options.device?.deviceId ?? options.deviceId,
+        osVersion: options.osVersion,
+      },
+    ),
   };
 
   const headers = baseHeaders();

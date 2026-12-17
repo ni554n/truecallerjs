@@ -34,8 +34,7 @@
  * are emitted directly inside it.
  */
 
-const XML_HEADER =
-  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
 function escapeText(value: string): string {
   return value
@@ -45,11 +44,7 @@ function escapeText(value: string): string {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value)
-  );
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function indentOf(depth: number): string {
@@ -63,9 +58,7 @@ function renderNode(name: string, value: unknown, depth: number): string {
 
   if (Array.isArray(value)) {
     // Repeat the element once per item, matching xml2js.
-    return value
-      .map((item) => renderNode(name, item, depth))
-      .join("\n");
+    return value.map((item) => renderNode(name, item, depth)).join("\n");
   }
 
   if (isPlainObject(value)) {
@@ -79,10 +72,7 @@ function renderNode(name: string, value: unknown, depth: number): string {
   return `${indentOf(depth)}<${name}>${escapeText(String(value))}</${name}>`;
 }
 
-function renderEntries(
-  object: Record<string, unknown>,
-  depth: number,
-): string {
+function renderEntries(object: Record<string, unknown>, depth: number): string {
   return Object.entries(object)
     .filter(([, value]) => value !== undefined)
     .map(([key, value]) => renderNode(key, value, depth))

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // MIT License
 // Copyright (c) 2021 Emmadi Sumith Kumar
 // Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -35,16 +34,23 @@ async function verifyOtp(phonenumber, json_data, otp) {
     if (!pn.valid) {
         throw new Error("Phone number should be in international format.");
     }
+    if (!json_data?.requestId) {
+        throw new TypeError("verifyOtp needs the login() response, which carries the requestId.");
+    }
+    const code = String(otp ?? "").trim();
+    if (!/^\d{4,8}$/.test(code)) {
+        throw new TypeError("The OTP must be the numeric code you received.");
+    }
     const postData = {
         requestId: json_data.requestId,
         phoneNumber: pn.number.significant,
         countryCode: pn.regionCode,
         dialingCode: pn.countryCode,
-        token: otp,
+        token: code,
         verifiedSim: null,
         simSubscriptionIds: [],
     };
-    return requestJson(`${accountBaseUrl(json_data?.domain)}/v1/verifyOnboardingOtp`, {
+    return requestJson(`${accountBaseUrl(json_data.domain)}/v1/verifyOnboardingOtp`, {
         method: "POST",
         headers: baseHeaders(),
         body: postData,

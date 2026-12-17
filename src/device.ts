@@ -20,16 +20,28 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import { bulkSearch } from "../dist/search.js";
+import {
+  getRandomDevice,
+  type DeviceIdentity,
+  type DeviceModel,
+} from "./data/phones.js";
+import { generateDeviceId } from "./network.js";
 
-describe("Bulk search a phone number", () => {
-  test("Should bulk search list of phone numbers and with there details", async () => {
-    var countryCode = "IN";
-    var installationId = "a1k07--Vgdfyvv_rftf5uuudhuhnkljyvvtfftjuhbuijbhug";
-    var phoneNumbers = "9912345678,+14051234567,+919987654321"; // Phone numbers seperated by comma's
+/**
+ * Create a new device identity (device ID plus a realistic Android model).
+ *
+ * The Android app keeps one identity per installation. Create one with this
+ * function, store it next to your installationId, and pass it to `login()`
+ * and `checkCredentials()` so every request presents the same device.
+ */
+function createDevice(model?: Partial<DeviceModel>): DeviceIdentity {
+  const picked = getRandomDevice();
+  return {
+    deviceId: generateDeviceId(16),
+    manufacturer: model?.manufacturer ?? picked.manufacturer,
+    model: model?.model ?? picked.model,
+  };
+}
 
-    var response = await bulkSearch(phoneNumbers, countryCode, installationId);
-    console.log(response);
-    expect(response).toBeDefined();
-  });
-});
+export { createDevice };
+export type { DeviceIdentity, DeviceModel };

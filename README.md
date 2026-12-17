@@ -35,12 +35,14 @@ TruecallerJS is a Node.js library and CLI for retrieving phone number details us
 - [Library Usage](#library-usage)
   - [Search a phone number](#search-a-phone-number-1)
   - [Bulk search](#bulk-search-1)
+  - [Keep one device identity per account](#keep-one-device-identity-per-account)
   - [API](#api)
 - [Cloudflare Workers](#cloudflare-workers)
 - [Regions](#regions)
 - [Limitations](#limitations)
 - [Troubleshooting](#troubleshooting)
 - [Disclaimer](#disclaimer)
+- [Development](#development)
 - [Contributing](#contributing)
 - [License](#license)
 - [Sponsor and Support](#sponsor-and-support)
@@ -151,10 +153,14 @@ The `--bs` alias can be used in place of `--bulksearch`.
 | `--yaml` | | Print output as YAML |
 | `--text` | | Print output as plain text |
 | `--nc` | `--no_color` | Print without colors |
+| `--country <code>` | `-c` | Country (ISO code) for national-format numbers; defaults to your account's country |
+| `--retry <n>` | | Retry up to `n` times when rate limited (HTTP 429) |
 | `--installationid` | `-i` | Show your saved InstallationId, or use with `login` to import one |
 | `--verbose` | `-v` | Show additional information |
 | `--help` | `-h` | Show help |
 | `--version` | | Show version number |
+
+Your credentials are saved in `~/.config/truecallerjs/authkey.json`, readable only by your user (the folder is `0700`, the file `0600`). The InstallationId in that file works like a password for your Truecaller account, so don't share it.
 
 ## Using an Existing InstallationId
 
@@ -240,47 +246,60 @@ performTruecallerSearch();
 ### Bulk search
 
 ```ts
-import truecallerjs, { BulkSearchData } from "truecallerjs";
+import { bulkSearch } from "truecallerjs";
 
-async function performBulkTruecallerSearch(): Promise<void> {
-  const countryCode = "IN";
-  const installationId = "your-installation-id";
-  const phoneNumbers = "+9912345678,+14051234567,+919987654321";
-
-  try {
-    const response: BulkSearchData = await truecallerjs.bulkSearch(
-      phoneNumbers,
-      countryCode,
-      installationId,
-    );
-    console.log(response);
-  } catch (error) {
-    console.error("Error occurred:", error);
-  }
-}
-
-performBulkTruecallerSearch();
+const response = await bulkSearch({
+  numbers: ["+14051234567", "9912345678", "+919987654321"],
+  countryCode: "IN", // used for numbers that are not in +international format
+  installationId: "your-installation-id",
+  retry: 2, // optional: wait out HTTP 429 rate limits
+});
+console.log(response.data);
 ```
 
-`phoneNumbers` must contain comma-separated phone numbers. `countryCode` is used as the default for numbers that are not in E.164/international format.
+The original positional form still works: `bulkSearch("+14051234567,9912345678", "IN", installationId, domain?)`.
+
+### Keep one device identity per account
+
+The Android app presents the same device on every request. Create one identity, store it next to the installationId, and reuse it:
+
+```ts
+import { createDevice, login, checkCredentials } from "truecallerjs";
+
+const device = createDevice(); // { deviceId, manufacturer, model }
+const sent = await login("+919912345678", { device });
+// ...later, with the saved installationId
+await checkCredentials(installationId, { device });
+```
+
+The CLI does this for you automatically.
 
 ### API
 
-| Function | Description |
+| Export | Description |
 | --- | --- |
-| `search(searchData)` | Search a phone number using `number`, `countryCode`, and `installationId` |
-| `bulkSearch(phoneNumbers, countryCode, installationId, domain?)` | Search multiple comma-separated phone numbers |
-| `login(phoneNumber, options?)` | Start the login flow for a phone number |
-| `verifyOtp(phoneNumber, jsonData, otp)` | Verify the OTP for a login request |
-| `getCrossDomainToken(installationId, domain?)` | Get a temporary cross-domain token |
+| `search(searchData)` | Search a phone number (`number`, `countryCode`, `installationId`, optional `domain`, `token`, `type`, `retry`) |
+| `bulkSearch(options)` | Search several numbers (`numbers`, `countryCode`, `installationId`, optional `domain`, `token`, `retry`) |
+| `login(phoneNumber, options?)` | Start the OTP login (options: `device`, `domain`, `region`, `regionCConsent`, …) |
+| `verifyOtp(phoneNumber, loginResponse, otp)` | Verify the OTP; resolves to the installationId on success |
+| `getAccountPhoneNumbers(installationId, domain?)` | List the account's phone numbers and their countries |
 | `checkCredentials(installationId, options?)` | Check credentials and account status |
+| `getCrossDomainToken(installationId, domain?)` | Get a temporary cross-domain token |
 | `exchangeCredentials(installationId, domain?)` | Exchange credentials for a domain |
+| `createDevice(model?)` | Create a persistent device identity |
+| `LoginStatus` | Named status codes returned by `login()` / `verifyOtp()` (e.g. `LoginStatus.ATTESTATION_REQUIRED`) |
+| `TruecallerApiError` | Error thrown for HTTP failures; has `status`, `retryAfter`, `nextCallDuration`, `body` |
+| `Format` | The object `search()` resolves to: `json()`, `xml()`, `yaml()`, `text()`, `getName()`, … |
+
+Each contact in `json().data` includes, when Truecaller has them: `name`, `phones`, `addresses`, `internetAddresses`, `badges` (e.g. `"verified"`, `"premium"`), `tags`, `spamInfo` (score, type, report counts), `senderId` (spam/fraud scores), `isFraud`, `employment`, `sources`, `searchWarnings`, `verifiedNameSource` and more. All types are exported for TypeScript.
+
+The library needs Node.js 18 or newer (for the built-in `fetch`).
 
 For more details and additional functionality, refer to the [documentation](https://github.com/sumithemmadi/truecallerjs/tree/main/docs).
 
 ## Cloudflare Workers
 
-The core library (`login`, `verifyOtp`, `search`, `bulkSearch`, `getCrossDomainToken`, `checkCredentials`, `exchangeCredentials`) uses the WHATWG `fetch` API and has **no Node-only dependencies**, so it runs unchanged on Cloudflare Workers, Deno, Bun and browsers.
+The core library (everything except the CLI) uses the WHATWG `fetch` API and has **no Node-only dependencies**, so it runs unchanged on Cloudflare Workers, Deno, Bun and browsers.
 
 ```ts
 import { search } from "truecallerjs";
@@ -330,6 +349,19 @@ When using `--bulksearch`:
 The `truecallerjs` tool is not an official Truecaller product. It is a custom script developed by [Sumith Emmadi](https://github.com/sumithemmadi), and its functionality depends on the Truecaller service. Please use this tool responsibly and in compliance with the Truecaller terms of service.
 
 For questions or support, contact [Sumith Emmadi](https://github.com/sumithemmadi) at <sumithemmadi244@gmail.com>.
+
+## Development
+
+```bash
+npm install
+npm test
+```
+
+`npm test` builds the library and runs the offline test suite, which mocks `fetch` and needs no network or account. To also run a search against the real API:
+
+```bash
+TRUECALLER_INSTALLATION_ID=your-installation-id npm run test:live
+```
 
 ## Contributing
 

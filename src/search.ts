@@ -25,13 +25,14 @@ import { buildXml } from "./xml.js";
 import { jsonToPlainText } from "json-to-plain-text";
 import { stringify as yamlStringify } from "json-to-pretty-yaml";
 import { countries } from "./data/countries.js";
-import { applyAuth, searchBaseUrl, USER_AGENT } from "./network.js";
-import { decodeSearchResponse } from "./protobuf.js";
 import {
-  createApiError,
-  normalizeApiError,
-  type TruecallerApiError,
-} from "./errors.js";
+  applyAuth,
+  requireCredential,
+  searchBaseUrl,
+  USER_AGENT,
+} from "./network.js";
+import { decodeSearchResponse } from "./protobuf.js";
+import { createApiError, normalizeApiError } from "./errors.js";
 
 interface Address {
   type?: string;
@@ -64,6 +65,18 @@ interface CountryDetails {
   flagURL: string;
 }
 
+const UNKNOWN_COUNTRY: CountryDetails = {
+  name: "unknown",
+  native: "unknown",
+  phone: [],
+  continent: "unknown",
+  capital: "unknown",
+  currency: [],
+  languages: [],
+  flag: "",
+  flagURL: "",
+};
+
 interface Data {
   name?: string;
   altName?: string;
@@ -77,6 +90,18 @@ interface SearchData {
   countryCode: string;
   installationId: string;
   type?: string | number;
+  domain?: string;
+  token?: string;
+  /** Number of retries on HTTP 429 rate limits. Defaults to 0. */
+  retry?: number;
+}
+
+interface BulkSearchOptions {
+  /** Comma-separated phone numbers, or an array of them. */
+  numbers: string | string[];
+  /** Default region for numbers not in international (E.164) format. */
+  countryCode: string;
+  installationId: string;
   domain?: string;
   token?: string;
   /** Number of retries on HTTP 429 rate limits. Defaults to 0. */
@@ -104,6 +129,34 @@ function configuredCountryCode(
 
 function sleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+/**
+ * Runs `attempt`, waiting out HTTP 429 rate limits up to `retries` times. The
+ * delay honours Retry-After, then the API's nextCallDuration, then backs off
+ * exponentially; each wait is capped at 60 seconds.
+ */
+async function withRateLimitRetry<T>(
+  retries: number,
+  attempt: () => Promise<T>,
+): Promise<T> {
+  const maxRetries = Math.max(0, Math.floor(retries));
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await attempt();
+    } catch (error: unknown) {
+      const apiError = normalizeApiError(error);
+      if (apiError.status === 429 && tries < maxRetries) {
+        const retrySeconds =
+          apiError.retryAfter ??
+          apiError.nextCallDuration ??
+          Math.min(2 ** tries, 8);
+        await sleep(Math.min(retrySeconds * 1000, 60_000));
+        continue;
+      }
+      throw apiError;
+    }
+  }
 }
 
 async function fetchSearch(
@@ -197,27 +250,11 @@ class Format {
   }
 
   public getCountryDetails(): CountryDetails {
-    const data = this.json()?.data;
-    if (data && data.length > 0) {
-      const addresses = data[0]?.addresses;
-      if (addresses && addresses.length > 0) {
-        const countryCode = addresses[0]?.countryCode;
-        if (countryCode) {
-          return countries[countryCode];
-        }
-      }
-    }
-    return {
-      name: "unknown",
-      native: "unknwon",
-      phone: [],
-      continent: "unknwon",
-      capital: "unknwon",
-      currency: ["unknwon"],
-      languages: ["unknwon"],
-      flag: "🇦🇩",
-      flagURL: "unknwon",
-    };
+    const countryCode = this.json()?.data?.[0]?.addresses?.[0]?.countryCode;
+    const details = countryCode
+      ? countries[String(countryCode).toUpperCase()]
+      : undefined;
+    return details ?? { ...UNKNOWN_COUNTRY };
   }
 }
 
@@ -257,84 +294,106 @@ async function search(searchData: SearchData): Promise<Format> {
       countryCode,
       type: String(searchData.type ?? 2),
     },
-    searchData.token ?? searchData.installationId,
+    requireCredential(
+      searchData.token ?? searchData.installationId,
+      "installationId (or token)",
+    ),
   );
 
   const baseUrl = searchBaseUrl(searchData.domain);
-  const retries = Math.max(0, searchData.retry ?? 0);
-
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      const body = await fetchSearch(
-        baseUrl,
-        "/v2/search",
-        auth.params,
-        auth.headers,
-      );
-      const contacts = decodeSearchResponse(body);
-      return new Format({ data: contacts as unknown as Data[] });
-    } catch (error: unknown) {
-      const apiError = error as TruecallerApiError;
-      if (apiError.status === 429 && attempt < retries) {
-        const retrySeconds =
-          apiError.retryAfter ??
-          apiError.nextCallDuration ??
-          Math.min(2 ** attempt, 8);
-        await sleep(Math.min(retrySeconds * 1000, 60_000));
-        continue;
-      }
-      throw apiError;
-    }
-  }
+  return withRateLimitRetry(searchData.retry ?? 0, async () => {
+    const body = await fetchSearch(
+      baseUrl,
+      "/v2/search",
+      auth.params,
+      auth.headers,
+    );
+    const contacts = decodeSearchResponse(body);
+    return new Format({ data: contacts as unknown as Data[] });
+  });
 }
 
 /**
- * Bulk search on truecallerjs
- * @name bulkSearch
- * @function truecallerjs.bulkSearch(phoneNumbers,countryCode,installationId)
- * @param {String} phoneNumbers phone number separted with coma.
- * @param {String} installationId 6-digits OTP .
- * @return {Object} It contains phone numbers information in a array
+ * Bulk search: look up several phone numbers in one request.
+ *
+ * Call it with an options object:
+ *   bulkSearch({ numbers: ["+14155550123", "9912345678"], countryCode: "IN", installationId })
+ * or with the original positional form:
+ *   bulkSearch("+14155550123,9912345678", "IN", installationId, domain)
  */
-async function bulkSearch(
+function bulkSearch(options: BulkSearchOptions): Promise<BulkSearchData>;
+function bulkSearch(
   phoneNumbers: string,
   regionCode: string,
   installationId: string,
   domain?: string,
+): Promise<BulkSearchData>;
+async function bulkSearch(
+  input: BulkSearchOptions | string,
+  regionCode?: string,
+  installationId?: string,
+  domain?: string,
 ): Promise<BulkSearchData> {
-  const query = phoneNumbers
-    .split(",")
+  const options: BulkSearchOptions =
+    typeof input === "string"
+      ? {
+          numbers: input,
+          countryCode: regionCode ?? "",
+          installationId: installationId ?? "",
+          domain,
+        }
+      : input;
+
+  const region = options.countryCode || undefined;
+  const numbers = Array.isArray(options.numbers)
+    ? options.numbers
+    : options.numbers.split(",");
+  const query = numbers
     .map((number) => number.trim())
     .filter((number) => number.length > 0)
     .map((number) => {
-      const pn = parsePhoneNumber(number, { regionCode });
+      const pn = parsePhoneNumber(number, { regionCode: region });
       return pn?.valid ? pn.number.e164 : number;
     })
     .join(",");
+
+  if (query.length === 0) {
+    throw new TypeError("bulkSearch needs at least one phone number.");
+  }
 
   const auth = applyAuth(
     searchHeaders(),
     {
       q: query,
-      countryCode: configuredCountryCode(regionCode, undefined),
+      countryCode: configuredCountryCode(options.countryCode, undefined),
       type: "14",
     },
-    installationId,
+    requireCredential(
+      options.token ?? options.installationId,
+      "installationId (or token)",
+    ),
   );
 
-  try {
+  const baseUrl = searchBaseUrl(options.domain);
+  return withRateLimitRetry(options.retry ?? 0, async () => {
     const body = await fetchSearch(
-      searchBaseUrl(domain),
+      baseUrl,
       "/v2/bulk",
       auth.params,
       auth.headers,
     );
     const contacts = decodeSearchResponse(body);
     return { data: contacts as unknown as Data[] };
-  } catch (error: unknown) {
-    throw normalizeApiError(error);
-  }
+  });
 }
 
-export { search, bulkSearch };
-export type { SearchData, BulkSearchData, Data, Address, InternetAddress };
+export { search, bulkSearch, Format };
+export type {
+  SearchData,
+  BulkSearchOptions,
+  BulkSearchData,
+  Data,
+  Address,
+  InternetAddress,
+  CountryDetails,
+};

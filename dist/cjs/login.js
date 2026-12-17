@@ -45,8 +45,13 @@ async function login(phoneNumber, options = {}) {
             (0, network_js_1.getPrivacyRegion)(pn.regionCode, {
                 regionCConsent: options.regionCConsent,
             }),
-        installationDetails: (0, network_js_1.buildInstallationDetails)(phones_js_1.device, {
-            deviceId: options.deviceId,
+        installationDetails: (0, network_js_1.buildInstallationDetails)({
+            manufacturer: options.device?.manufacturer ??
+                options.manufacturer ??
+                phones_js_1.device.manufacturer,
+            model: options.device?.model ?? options.model ?? phones_js_1.device.model,
+        }, {
+            deviceId: options.device?.deviceId ?? options.deviceId,
             osVersion: options.osVersion,
         }),
     };

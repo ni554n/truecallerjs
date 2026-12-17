@@ -24,10 +24,10 @@
     "forceConsistentCasingInFileNames": true,
     "strict": true,
     "skipLibCheck": true,
-    "typeRoots": ["./node_modules/@types", "./typings/"],
+    "typeRoots": ["./node_modules/@types"],
     "types": ["node"]
   },
   "compileOnSave": true,
-  "include": ["src/**/*.ts", "typings/index.d.ts"],
+  "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

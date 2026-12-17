@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // MIT License
 
 // Copyright (c) 2021 Emmadi Sumith Kumar
@@ -23,6 +22,23 @@
 
 import { parsePhoneNumber } from "awesome-phonenumber";
 import { accountBaseUrl, baseHeaders, requestJson } from "./network.js";
+import type { LoginResponse } from "./login.js";
+
+/** Fields of the login() response that verifyOtp() needs. */
+type LoginRequestInfo = Pick<LoginResponse, "requestId" | "domain">;
+
+/** Response of /v1/verifyOnboardingOtp (TokenResponseDto). */
+interface VerifyOtpResponse {
+  status?: number;
+  message?: string | null;
+  installationId?: string | null;
+  ttl?: number | null;
+  userId?: number | null;
+  suspended?: boolean | null;
+  phones?: unknown[];
+  domain?: string | null;
+  [key: string]: unknown;
+}
 
 /**
  * Verifying mobile number with OTP
@@ -38,25 +54,34 @@ import { accountBaseUrl, baseHeaders, requestJson } from "./network.js";
  */
 async function verifyOtp(
   phonenumber: string,
-  json_data: any,
+  json_data: LoginRequestInfo,
   otp: string,
-): Promise<object> {
+): Promise<VerifyOtpResponse> {
   const pn = parsePhoneNumber(phonenumber);
   if (!pn.valid) {
     throw new Error("Phone number should be in international format.");
+  }
+  if (!json_data?.requestId) {
+    throw new TypeError(
+      "verifyOtp needs the login() response, which carries the requestId.",
+    );
+  }
+  const code = String(otp ?? "").trim();
+  if (!/^\d{4,8}$/.test(code)) {
+    throw new TypeError("The OTP must be the numeric code you received.");
   }
   const postData = {
     requestId: json_data.requestId,
     phoneNumber: pn.number.significant,
     countryCode: pn.regionCode,
     dialingCode: pn.countryCode,
-    token: otp,
+    token: code,
     verifiedSim: null,
     simSubscriptionIds: [],
   };
 
-  return requestJson<object>(
-    `${accountBaseUrl(json_data?.domain)}/v1/verifyOnboardingOtp`,
+  return requestJson<VerifyOtpResponse>(
+    `${accountBaseUrl(json_data.domain)}/v1/verifyOnboardingOtp`,
     {
       method: "POST",
       headers: baseHeaders(),
@@ -66,3 +91,4 @@ async function verifyOtp(
 }
 
 export { verifyOtp };
+export type { VerifyOtpResponse, LoginRequestInfo };

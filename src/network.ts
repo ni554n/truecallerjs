@@ -89,7 +89,9 @@ const REGION_1_COUNTRIES = new Set([
  * Maps the domain value returned by the account API / KnownDomain enum
  * to the regional endpoint variant.
  */
-export function normalizeDomain(domain?: string | null): KnownDomain | undefined {
+export function normalizeDomain(
+  domain?: string | null,
+): KnownDomain | undefined {
   if (!domain) {
     return undefined;
   }
@@ -186,13 +188,18 @@ export function getPrivacyRegion(
   return "region-2";
 }
 
+/**
+ * Random lowercase hex device ID, like Settings.Secure.ANDROID_ID. Uses the
+ * Web Crypto API (available in Node >=18, Workers, Deno, Bun and browsers).
+ */
 export function generateDeviceId(length = 16): string {
-  const chars = "0123456789abcdef";
+  const bytes = new Uint8Array(Math.ceil(length / 2));
+  globalThis.crypto.getRandomValues(bytes);
   let result = "";
-  for (let i = 0; i < length; i += 1) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  for (const byte of bytes) {
+    result += byte.toString(16).padStart(2, "0");
   }
-  return result;
+  return result.slice(0, length);
 }
 
 export interface DeviceInfo {
@@ -262,7 +269,9 @@ export function buildInstallationDetails(
   };
 }
 
-export function baseHeaders(extra?: Record<string, string>): Record<string, string> {
+export function baseHeaders(
+  extra?: Record<string, string>,
+): Record<string, string> {
   return {
     "content-type": "application/json; charset=UTF-8",
     "accept-encoding": "gzip",
@@ -280,7 +289,10 @@ export function applyAuth(
   headers: Record<string, string>,
   params: Record<string, string | number>,
   token?: string | null,
-): { headers: Record<string, string>; params: Record<string, string | number> } {
+): {
+  headers: Record<string, string>;
+  params: Record<string, string | number>;
+} {
   if (!token) {
     return { headers, params };
   }
@@ -294,6 +306,23 @@ export function applyAuth(
       encoding: "json",
     },
   };
+}
+
+/**
+ * Throws before any network call when no credential was supplied, instead of
+ * sending an unauthenticated request that the API rejects.
+ */
+export function requireCredential(
+  value: string | null | undefined,
+  name = "installationId",
+): string {
+  const credential = typeof value === "string" ? value.trim() : "";
+  if (credential.length === 0) {
+    throw new TypeError(
+      `A Truecaller ${name} is required. Log in (or import an existing installationId) first.`,
+    );
+  }
+  return credential;
 }
 
 export interface JsonRequestOptions {

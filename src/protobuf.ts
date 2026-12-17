@@ -741,7 +741,8 @@ function readContact(bytes: Uint8Array): DecodedContact {
         else reader.skip(wire);
         break;
       case 6:
-        if (wire === 0) contact.gender = GENDERS[reader.readInt32()] ?? "UNKNOWN";
+        if (wire === 0)
+          contact.gender = GENDERS[reader.readInt32()] ?? "UNKNOWN";
         else reader.skip(wire);
         break;
       case 7:
@@ -780,7 +781,8 @@ function readContact(bytes: Uint8Array): DecodedContact {
         }
         break;
       case 14:
-        if (wire === 2) contact.addresses?.push(readAddress(reader.readBytes()));
+        if (wire === 2)
+          contact.addresses?.push(readAddress(reader.readBytes()));
         else reader.skip(wire);
         break;
       case 15:
@@ -846,7 +848,8 @@ function readContact(bytes: Uint8Array): DecodedContact {
         else reader.skip(wire);
         break;
       case 27:
-        if (wire === 2) contact.senderId = readSenderIdScore(reader.readBytes());
+        if (wire === 2)
+          contact.senderId = readSenderIdScore(reader.readBytes());
         else reader.skip(wire);
         break;
       case 28:
@@ -858,7 +861,8 @@ function readContact(bytes: Uint8Array): DecodedContact {
         else reader.skip(wire);
         break;
       case 30:
-        if (wire === 2) contact.electedTags?.push(readElectedTag(reader.readBytes()));
+        if (wire === 2)
+          contact.electedTags?.push(readElectedTag(reader.readBytes()));
         else reader.skip(wire);
         break;
       case 32:

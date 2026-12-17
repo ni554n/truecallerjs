@@ -109,10 +109,7 @@ function parseRetryAfter(value: unknown): number | undefined {
   return undefined;
 }
 
-function getHeader(
-  headers: unknown,
-  name: string,
-): string | undefined {
+function getHeader(headers: unknown, name: string): string | undefined {
   if (!headers || typeof headers !== "object") {
     return undefined;
   }

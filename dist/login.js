@@ -16,7 +16,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 import { parsePhoneNumber } from "awesome-phonenumber";
-import { device } from "./data/phones.js";
+import { device as defaultDevice } from "./data/phones.js";
 import { accountBaseUrl, applyAuth, baseHeaders, buildInstallationDetails, getKnownDomainForCountry, getPrivacyRegion, requestJson, } from "./network.js";
 /**
  * Login to Truecaller.
@@ -42,8 +42,13 @@ async function login(phoneNumber, options = {}) {
             getPrivacyRegion(pn.regionCode, {
                 regionCConsent: options.regionCConsent,
             }),
-        installationDetails: buildInstallationDetails(device, {
-            deviceId: options.deviceId,
+        installationDetails: buildInstallationDetails({
+            manufacturer: options.device?.manufacturer ??
+                options.manufacturer ??
+                defaultDevice.manufacturer,
+            model: options.device?.model ?? options.model ?? defaultDevice.model,
+        }, {
+            deviceId: options.device?.deviceId ?? options.deviceId,
             osVersion: options.osVersion,
         }),
     };

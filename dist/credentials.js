@@ -15,13 +15,13 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-import { device } from "./data/phones.js";
-import { accountBaseUrl, applyAuth, baseHeaders, generateDeviceId, requestJson, } from "./network.js";
+import { device as defaultDevice } from "./data/phones.js";
+import { accountBaseUrl, applyAuth, baseHeaders, generateDeviceId, requestJson, requireCredential, } from "./network.js";
 /**
  * Mirrors v670: GET /v1/token/crossDomain
  */
 async function getCrossDomainToken(installationId, domain) {
-    const auth = applyAuth(baseHeaders(), {}, installationId);
+    const auth = applyAuth(baseHeaders(), {}, requireCredential(installationId));
     return requestJson(`${accountBaseUrl(domain)}/v1/token/crossDomain`, {
         method: "GET",
         headers: auth.headers,
@@ -32,7 +32,7 @@ async function getCrossDomainToken(installationId, domain) {
  * Mirrors db.a / fb.m: POST /v2.2/credentials/check
  */
 async function checkCredentials(installationId, options = {}) {
-    const auth = applyAuth(baseHeaders(), {}, installationId);
+    const auth = applyAuth(baseHeaders(), {}, requireCredential(installationId));
     return requestJson(`${accountBaseUrl(options.domain)}/v2.2/credentials/check`, {
         method: "POST",
         headers: auth.headers,
@@ -40,9 +40,13 @@ async function checkCredentials(installationId, options = {}) {
         body: {
             reason: options.reason ?? "received_unauthorized",
             device: {
-                deviceId: options.deviceId ?? generateDeviceId(16),
-                model: options.model ?? device.model,
-                manufacturer: options.manufacturer ?? device.manufacturer,
+                deviceId: options.device?.deviceId ??
+                    options.deviceId ??
+                    generateDeviceId(16),
+                model: options.device?.model ?? options.model ?? defaultDevice.model,
+                manufacturer: options.device?.manufacturer ??
+                    options.manufacturer ??
+                    defaultDevice.manufacturer,
             },
             endpoint: null,
         },
@@ -55,7 +59,20 @@ async function exchangeCredentials(installationId, domain) {
     return requestJson(`${accountBaseUrl(domain)}/v1/credentials/exchange`, {
         method: "POST",
         headers: baseHeaders(),
-        body: { installationId },
+        body: { installationId: requireCredential(installationId) },
     });
 }
-export { getCrossDomainToken, checkCredentials, exchangeCredentials, };
+/**
+ * Mirrors gb.h: GET /v1/phoneNumbers. Returns the phone numbers registered to
+ * the account, including each number's country, which is needed to search
+ * national-format numbers after importing an installationId.
+ */
+async function getAccountPhoneNumbers(installationId, domain) {
+    const auth = applyAuth(baseHeaders(), {}, requireCredential(installationId));
+    return requestJson(`${accountBaseUrl(domain)}/v1/phoneNumbers`, {
+        method: "GET",
+        headers: auth.headers,
+        params: auth.params,
+    });
+}
+export { getAccountPhoneNumbers, getCrossDomainToken, checkCredentials, exchangeCredentials, };
