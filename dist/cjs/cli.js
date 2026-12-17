@@ -35,20 +35,339 @@ const path_1 = __importDefault(require("path"));
 const inquirer_1 = __importDefault(require("inquirer"));
 const awesome_phonenumber_1 = require("awesome-phonenumber");
 const os_1 = __importDefault(require("os"));
+const json_colorizer_1 = __importDefault(require("json-colorizer"));
 const login_js_1 = require("./login.js");
 const verifyOtp_js_1 = require("./verifyOtp.js");
 const search_js_1 = require("./search.js");
-const json_colorizer_1 = __importDefault(require("json-colorizer"));
-const homePath = os_1.default.homedir();
-const truecallerjsAuthDirPath = path_1.default.join(homePath, ".config", "truecallerjs");
-const requestFilePath = path_1.default.join(truecallerjsAuthDirPath, "request.json");
-const authKeyFilePath = path_1.default.join(truecallerjsAuthDirPath, "authkey.json");
+const credentials_js_1 = require("./credentials.js");
+const device_js_1 = require("./device.js");
+const countries_js_1 = require("./data/countries.js");
+const status_js_1 = require("./status.js");
+const authDirPath = path_1.default.join(os_1.default.homedir(), ".config", "truecallerjs");
+const requestFilePath = path_1.default.join(authDirPath, "request.json");
+const authKeyFilePath = path_1.default.join(authDirPath, "authkey.json");
+// ---------------------------------------------------------------- storage --
+/** Create ~/.config/truecallerjs readable by the current user only. */
+function ensureAuthDir() {
+    fs_1.default.mkdirSync(authDirPath, { recursive: true, mode: 0o700 });
+    try {
+        fs_1.default.chmodSync(authDirPath, 0o700);
+    }
+    catch {
+        // Not supported on every filesystem (e.g. some Windows setups).
+    }
+}
+/**
+ * Write a credential file readable by the current user only. The file holds
+ * the installationId, which is effectively the account's login.
+ */
+function writeSecretJson(filePath, value) {
+    ensureAuthDir();
+    fs_1.default.writeFileSync(filePath, JSON.stringify(value, null, 3), { mode: 0o600 });
+    try {
+        fs_1.default.chmodSync(filePath, 0o600); // tighten files created by older versions
+    }
+    catch {
+        // Not supported on every filesystem.
+    }
+}
+function readJson(filePath) {
+    if (!fs_1.default.existsSync(filePath)) {
+        return undefined;
+    }
+    try {
+        return JSON.parse(fs_1.default.readFileSync(filePath, "utf8"));
+    }
+    catch {
+        return undefined;
+    }
+}
+function errorMessage(error, fallback) {
+    if (error instanceof Error && error.message) {
+        return error.message;
+    }
+    return fallback;
+}
+function fail(message) {
+    console.error(chalk_1.default.red(message));
+    process.exit(1);
+}
+function isCountryCode(value) {
+    return typeof value === "string" && value.toUpperCase() in countries_js_1.countries;
+}
+/** The account's own country, used for national-format numbers. */
+function accountCountry(auth) {
+    const candidates = [
+        auth.countryCode,
+        auth.phones?.[0]?.countryCode,
+        auth.parsedCountryCode,
+    ];
+    const found = candidates.find(isCountryCode);
+    return found?.toUpperCase();
+}
+function loadAuthKey() {
+    const auth = readJson(authKeyFilePath);
+    if (!auth?.installationId) {
+        fail("Please login to your account (truecallerjs login), or import an InstallationId (truecallerjs login -i).");
+    }
+    // Tighten permissions on files written by older versions.
+    try {
+        fs_1.default.chmodSync(authKeyFilePath, 0o600);
+    }
+    catch {
+        // ignore
+    }
+    return auth;
+}
+/**
+ * Country to send with a search. Explicit --country wins, then the account's
+ * country, then (for international numbers) the number's own country.
+ */
+function resolveSearchCountry(auth, override, numbers) {
+    if (override !== undefined) {
+        if (!isCountryCode(override)) {
+            fail(`Unknown country code "${String(override)}". Use an ISO code such as IN or US.`);
+        }
+        return override.toUpperCase();
+    }
+    const fromAccount = accountCountry(auth);
+    if (fromAccount) {
+        return fromAccount;
+    }
+    const fromNumber = numbers
+        .map((n) => (0, awesome_phonenumber_1.parsePhoneNumber)(n.trim()))
+        .find((pn) => pn.valid)?.regionCode;
+    if (fromNumber && numbers.every((n) => n.trim().startsWith("+"))) {
+        return fromNumber;
+    }
+    fail("Your account's country is unknown, so national-format numbers cannot be searched.\n" +
+        "Pass --country <ISO code> (e.g. --country IN), use +international numbers, or re-import with: truecallerjs login -i");
+}
+// ------------------------------------------------------------------ login --
+async function importInstallationId() {
+    const answer = await inquirer_1.default.prompt({
+        type: "input",
+        name: "installationId",
+        message: "Enter your InstallationId :",
+        validate: async (input) => {
+            const value = String(input).trim();
+            if (value.length === 0) {
+                return "InstallationId cannot be empty.";
+            }
+            if (/\s/.test(value)) {
+                return "InstallationId cannot contain spaces.";
+            }
+            return true;
+        },
+    });
+    const installationId = String(answer.installationId).trim();
+    const existing = readJson(authKeyFilePath) ?? {};
+    // Find the account's country (and domain) from the account API. Try the
+    // non-EU host first, then the EU host.
+    let phones;
+    let domain;
+    for (const candidate of ["noneu", "eu"]) {
+        try {
+            const result = await (0, credentials_js_1.getAccountPhoneNumbers)(installationId, candidate);
+            if (result.phones && result.phones.length > 0) {
+                phones = [...result.phones].sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
+                domain = candidate;
+                break;
+            }
+        }
+        catch {
+            // Try the next host; fall back to asking the user below.
+        }
+    }
+    let countryCode = phones?.map((p) => p.countryCode).find(isCountryCode);
+    if (countryCode) {
+        console.log(chalk_1.default.gray(`Account country detected: ${countryCode.toUpperCase()}`));
+    }
+    else {
+        const asked = await inquirer_1.default.prompt({
+            type: "input",
+            name: "countryCode",
+            message: "Could not detect your account's country. Enter its ISO code (e.g. IN, US) :",
+            validate: async (input) => isCountryCode(String(input).trim()) ||
+                "Enter a valid ISO country code.",
+        });
+        countryCode = String(asked.countryCode).trim();
+    }
+    writeSecretJson(authKeyFilePath, {
+        ...existing,
+        installationId,
+        countryCode: countryCode.toUpperCase(),
+        ...(phones ? { phones } : {}),
+        ...(domain ? { domain } : {}),
+        device: existing.device ?? (0, device_js_1.createDevice)(),
+    });
+    console.log(chalk_1.default.green("InstallationId saved successfully."));
+}
+async function otpLogin() {
+    console.log(chalk_1.default.yellow.bold("Login\n\n Enter mobile number in International Format\n Example : ") +
+        chalk_1.default.magenta("+919912345678") +
+        ".\n");
+    const inputNumber = await inquirer_1.default.prompt({
+        type: "input",
+        name: "phonenumber",
+        message: "Enter your phone number :",
+        validate: async (input) => {
+            const check = (0, awesome_phonenumber_1.parsePhoneNumber)(String(input).trim());
+            if (!String(input).trim().startsWith("+")) {
+                return "Enter the number in international format, starting with +";
+            }
+            return check.valid || "Invalid Phone Number";
+        },
+    });
+    const pn = (0, awesome_phonenumber_1.parsePhoneNumber)(String(inputNumber.phonenumber).trim());
+    const e164 = String(pn.number?.e164);
+    let response;
+    const previous = readJson(requestFilePath);
+    if (previous && `+${previous.parsedPhoneNumber}` === e164) {
+        console.log(chalk_1.default.magenta("\nPrevious request was found for this mobile number.\n"));
+        const reuse = await inquirer_1.default.prompt({
+            type: "confirm",
+            name: "status",
+            message: "Do you want to enter previous OTP ",
+        });
+        if (reuse.status) {
+            response = previous;
+        }
+    }
+    const isNewRequest = response === undefined;
+    if (!response) {
+        const device = readJson(authKeyFilePath)?.device ?? (0, device_js_1.createDevice)();
+        try {
+            console.log(chalk_1.default.yellow(`Sending OTP to ${chalk_1.default.green(e164)}.`));
+            response = { ...(await (0, login_js_1.login)(e164, { device })), device };
+        }
+        catch (error) {
+            fail(errorMessage(error, "An error occurred while sending OTP."));
+        }
+    }
+    switch (response.status) {
+        case status_js_1.LoginStatus.TOKEN_SENT:
+        case status_js_1.LoginStatus.TOKEN_PENDING:
+            break;
+        case status_js_1.LoginStatus.ATTESTATION_REQUIRED:
+            console.log(chalk_1.default.red("Truecaller requires Play Integrity attestation before sending the OTP."));
+            console.log(chalk_1.default.yellow("Import an InstallationId from the Truecaller app instead: truecallerjs login -i"));
+            if (response.requestId) {
+                console.log(chalk_1.default.gray(`requestId: ${response.requestId}`));
+            }
+            return;
+        case status_js_1.LoginStatus.REQUEST_ID_LIMIT_REACHED:
+        case status_js_1.LoginStatus.PHONE_NUMBER_LIMIT_REACHED:
+        case status_js_1.LoginStatus.PHONE_NUMBER_BLOCKED_REUSE:
+        case status_js_1.LoginStatus.VERIFICATION_FAILED_THROTTLED:
+            fs_1.default.rmSync(requestFilePath, { force: true });
+            fail("You have exceeded the limit of verification attempts.\nPlease try again after some time.");
+            break;
+        case status_js_1.LoginStatus.PHONE_NUMBER_BLOCKED:
+        case status_js_1.LoginStatus.NUMBER_BLOCKED:
+            fail("This phone number is blocked by Truecaller.");
+            break;
+        case status_js_1.LoginStatus.ALREADY_VERIFIED:
+        case status_js_1.LoginStatus.ALREADY_VERIFIED_SAME_PHONE_NUMBER:
+            if (response.installationId) {
+                saveLogin(response, response.device, pn.regionCode);
+                return;
+            }
+            fail("This number is already verified on another installation. Import its InstallationId with: truecallerjs login -i");
+            break;
+        default:
+            if (response.message !== "Sent") {
+                fail(response.message
+                    ? `${response.message} (status ${response.status})`
+                    : `Unexpected response (status ${response.status}).`);
+            }
+    }
+    writeSecretJson(requestFilePath, response);
+    if (isNewRequest) {
+        console.log(chalk_1.default.green("OTP sent successfully."));
+    }
+    const token = await inquirer_1.default.prompt({
+        type: "input",
+        name: "otp",
+        message: "Enter Received OTP:",
+        validate: async (input) => /^\d{6}$/.test(String(input).trim()) || "Enter a valid 6-digit OTP.",
+    });
+    let verified;
+    try {
+        verified = await (0, verifyOtp_js_1.verifyOtp)(e164, response, String(token.otp).trim());
+    }
+    catch (error) {
+        fail(errorMessage(error, "An error occurred while verifying the OTP."));
+    }
+    if ((verified.status === status_js_1.LoginStatus.VERIFIED ||
+        verified.status === status_js_1.LoginStatus.SUCCESS_NOT_STORED ||
+        verified.status === status_js_1.LoginStatus.ALREADY_VERIFIED) &&
+        !verified.suspended &&
+        verified.installationId) {
+        saveLogin({ ...verified, domain: verified.domain ?? response.domain }, response.device, pn.regionCode);
+        fs_1.default.rmSync(requestFilePath, { force: true });
+        return;
+    }
+    if (verified.suspended) {
+        fail("Oops... Your account is suspended by Truecaller.");
+    }
+    switch (verified.status) {
+        case status_js_1.LoginStatus.TOKEN_INVALID:
+            fail(`! Invalid OTP. Enter the 6-digit OTP received on ${e164}.`);
+            break;
+        case status_js_1.LoginStatus.TOKEN_RETRY_LIMIT_REACHED:
+            fs_1.default.rmSync(requestFilePath, { force: true });
+            fail(`Retries limit exceeded for ${e164}. Request a new OTP later.`);
+            break;
+        case status_js_1.LoginStatus.TOKEN_TIMED_OUT:
+            fs_1.default.rmSync(requestFilePath, { force: true });
+            fail("The OTP has expired. Run truecallerjs login again.");
+            break;
+        case status_js_1.LoginStatus.VERIFICATION_FAILED:
+        case status_js_1.LoginStatus.VERIFICATION_FAILED_THROTTLED:
+            fail("Verification failed. Please try again later.");
+            break;
+        default:
+            fail(verified.message
+                ? String(verified.message)
+                : JSON.stringify(verified, null, 4));
+    }
+}
+function saveLogin(result, device, regionCode) {
+    const existing = readJson(authKeyFilePath) ?? {};
+    const installationId = String(result.installationId);
+    writeSecretJson(authKeyFilePath, {
+        ...result,
+        countryCode: regionCode,
+        device: device ?? existing.device ?? (0, device_js_1.createDevice)(),
+    });
+    console.log(chalk_1.default.yellow.bold("Your installationId: ") + chalk_1.default.green(installationId));
+    console.log(chalk_1.default.green("Logged in successfully."));
+}
+// ----------------------------------------------------------------- output --
+function printJson(value, raw, color) {
+    const text = raw ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+    if (!color) {
+        console.log(text);
+        return;
+    }
+    console.log((0, json_colorizer_1.default)(JSON.stringify(value), {
+        pretty: !raw,
+        colors: {
+            STRING_KEY: "blue",
+            STRING_LITERAL: "green",
+            NUMBER_LITERAL: "magenta",
+        },
+    }));
+}
+// -------------------------------------------------------------------- main --
 const runCLI = async () => {
     const args = (0, yargs_1.default)((0, helpers_1.hideBin)(process.argv))
         .usage("Usage: \n$0  login (Login to truecaller).\n$0  login -i (Import InstallationId).\n$0 -s [number] (command to search a number).")
         .option("search", {
         alias: "s",
         description: "To search caller name and related information of a number",
+        type: "string",
     })
         .option("raw", {
         alias: "r",
@@ -57,7 +376,8 @@ const runCLI = async () => {
     })
         .option("bulksearch", {
         alias: "bs",
-        description: "Make a bulk number search",
+        description: "Make a bulk number search (comma-separated numbers)",
+        type: "string",
     })
         .option("name", {
         alias: "n",
@@ -69,18 +389,9 @@ const runCLI = async () => {
         description: "Print's email assigned to the phonenumber",
         type: "boolean",
     })
-        .option("json", {
-        description: "print's  output in json",
-        type: "boolean",
-    })
-        .option("xml", {
-        description: "print's  output in XML",
-        type: "boolean",
-    })
-        .option("yaml", {
-        description: "Print's  output in YAML",
-        type: "boolean",
-    })
+        .option("json", { description: "print's  output in json", type: "boolean" })
+        .option("xml", { description: "print's  output in XML", type: "boolean" })
+        .option("yaml", { description: "Print's  output in YAML", type: "boolean" })
         .option("text", {
         description: "Print's  output as plain text(TXT)",
         type: "boolean",
@@ -89,6 +400,16 @@ const runCLI = async () => {
         alias: "no_color",
         description: "Print without color",
         type: "boolean",
+    })
+        .option("country", {
+        alias: "c",
+        description: "Country (ISO code) for national-format numbers; defaults to your account's country",
+        type: "string",
+    })
+        .option("retry", {
+        description: "Retries when rate limited (HTTP 429)",
+        type: "number",
+        default: 0,
     })
         .option("installationid", {
         alias: "i",
@@ -103,366 +424,103 @@ const runCLI = async () => {
         .help()
         .alias("help", "h")
         .parseSync();
-    if (args._.includes("login") && !args.s && !args.bs) {
-        // Create the auth directory for truecallerjs if it doesn't exist
-        if (!fs_1.default.existsSync(truecallerjsAuthDirPath)) {
-            try {
-                fs_1.default.mkdirSync(truecallerjsAuthDirPath, { recursive: true });
-            }
-            catch (error) {
-                console.log(error);
-                process.exit(1);
-            }
+    const color = !args.nc;
+    const retry = Number.isFinite(args.retry) ? Math.max(0, args.retry) : 0;
+    if (args._[0] === "login" && args.s === undefined && args.bs === undefined) {
+        if (args.i) {
+            await importInstallationId();
         }
-        // Starts here
-        if (args._[0] === "login" && args._.length <= 2) {
-            if (args.i) {
-                const imported = await inquirer_1.default.prompt({
-                    type: "input",
-                    name: "installationId",
-                    message: "Enter your InstallationId :",
-                    validate: async (input) => {
-                        const value = String(input).trim();
-                        if (value.length === 0) {
-                            return "InstallationId cannot be empty.";
-                        }
-                        if (/\s/.test(value)) {
-                            return "InstallationId cannot contain spaces.";
-                        }
-                        return true;
-                    },
-                });
-                const installationId = String(imported.installationId).trim();
-                let existing = {};
-                if (fs_1.default.existsSync(authKeyFilePath)) {
-                    try {
-                        existing = JSON.parse(fs_1.default.readFileSync(authKeyFilePath, "utf8"));
-                    }
-                    catch {
-                        existing = {};
-                    }
-                }
-                fs_1.default.writeFileSync(authKeyFilePath, JSON.stringify({ ...existing, installationId }, null, 3));
-                console.log(chalk_1.default.green("InstallationId saved successfully."));
-                return;
-            }
-            console.log(chalk_1.default.yellow.bold("Login\n\n Enter mobile number in International Format\n Example : ") +
-                chalk_1.default.magenta("+919912345678") +
-                ".\n");
-            const inputNumber = await inquirer_1.default.prompt({
-                type: "input",
-                name: "phonenumber",
-                message: "Enter your phone number :",
-                validate: async (input) => {
-                    const check = (0, awesome_phonenumber_1.parsePhoneNumber)(input);
-                    if (input !== (check?.number?.e164 ?? "")) {
-                        return "Enter a valid phone number in International Format";
-                    }
-                    if (!check?.valid) {
-                        return "Invalid Phone Number";
-                    }
-                    return true;
-                },
+        else {
+            await otpLogin();
+        }
+        return;
+    }
+    if (args.s !== undefined && args.bs === undefined && !args.i) {
+        const auth = loadAuthKey();
+        const number = String(args.s);
+        let result;
+        try {
+            result = await (0, search_js_1.search)({
+                number,
+                countryCode: resolveSearchCountry(auth, args.country, [number]),
+                installationId: String(auth.installationId),
+                domain: auth.domain ?? undefined,
+                retry,
             });
-            const pn = (0, awesome_phonenumber_1.parsePhoneNumber)(inputNumber.phonenumber);
-            let response;
-            let new_req = true;
-            if (fs_1.default.existsSync(requestFilePath)) {
-                const fileData = JSON.parse(fs_1.default.readFileSync(requestFilePath, "utf8"));
-                if ("parsedPhoneNumber" in fileData &&
-                    `+${fileData.parsedPhoneNumber}` == pn?.number?.e164) {
-                    console.log(chalk_1.default.magenta("\nPrevious request was found for this mobile number.\n"));
-                    const x = await inquirer_1.default.prompt({
-                        type: "confirm",
-                        name: "status",
-                        message: "Do you want to enter previous OTP ",
-                    });
-                    if (x.status) {
-                        new_req = false;
-                        response = fileData;
-                    }
-                }
-            }
-            if (new_req) {
-                try {
-                    response = await (0, login_js_1.login)(String(pn?.number?.e164));
-                    console.log(chalk_1.default.yellow(`Sending OTP to ${chalk_1.default.green(pn?.number?.e164 ?? "")}.`));
-                }
-                catch (error) {
-                    const err = error;
-                    console.log(chalk_1.default.red(err?.response?.data?.message ||
-                        err?.message ||
-                        "An error occurred while sending OTP."));
-                    process.exit(1);
-                }
-            }
-            if (response.status == 1 ||
-                response.status == 9 ||
-                response.message == "Sent") {
-                // Otp sent
-                try {
-                    fs_1.default.writeFileSync(requestFilePath, JSON.stringify(response, null, 4));
-                    if (new_req) {
-                        console.log(chalk_1.default.green("OTP sent successfully."));
-                    }
-                    const token = await inquirer_1.default.prompt({
-                        type: "input",
-                        name: "otp",
-                        message: "Enter Received OTP:",
-                        validate: async (input) => {
-                            const isnum = /^\d+$/.test(String(input));
-                            if (input.length !== 6 || !isnum) {
-                                return "Enter a valid 6-digit OTP.";
-                            }
-                            return true;
-                        },
-                    });
-                    const response1 = await (0, verifyOtp_js_1.verifyOtp)(String(pn?.number?.e164), response, token.otp);
-                    if (response1.status === 2 && !response1.suspended) {
-                        console.log(chalk_1.default.yellow.bold("Your installationId: ") +
-                            chalk_1.default.green(response1.installationId));
-                        console.log(`This is the installationId: ${chalk_1.default.green(response1.installationId)} used to authenticate with Truecaller.`);
-                        // Save the file
-                        fs_1.default.writeFileSync(authKeyFilePath, JSON.stringify(response1, null, 3));
-                        console.log(chalk_1.default.green("Logged in successfully."));
-                        fs_1.default.unlinkSync(requestFilePath);
-                    }
-                    else if (response1.status === 11) {
-                        console.log(chalk_1.default.red("! Invalid OTP"));
-                        console.log(`OTP not valid. Enter the 6-digit OTP received on ${pn?.number?.e164}.`);
-                    }
-                    else if (response1.status === 7) {
-                        console.log(chalk_1.default.red("Retries limit exceeded"));
-                        console.log(`Retries on secret code reached for ${pn?.number?.e164}.`);
-                    }
-                    else if (response1.suspended) {
-                        console.log(chalk_1.default.red("Oops... Your account is suspended."));
-                        console.log("Your account has been suspended by Truecaller.");
-                    }
-                    else if ("message" in response1) {
-                        console.log(chalk_1.default.red(response1.message));
-                    }
-                    else {
-                        console.log(JSON.stringify(response1, null, 4));
-                    }
-                }
-                catch (error) {
-                    if (error instanceof Error) {
-                        console.log(chalk_1.default.red(error.message));
-                    }
-                    else {
-                        console.log(chalk_1.default.red("An error occurred."));
-                    }
-                    process.exit(1);
-                }
-            }
-            else if (response.status === 20001 || response.status === 20004) {
-                console.log(chalk_1.default.red("Truecaller requires Play Integrity attestation before sending the OTP."));
-                if (response.requestId) {
-                    console.log(chalk_1.default.gray(`requestId: ${response.requestId}`));
-                }
-                if (response.message) {
-                    console.log(chalk_1.default.gray(`attestation nonce: ${response.message}`));
-                }
-            }
-            else if (response.status == 6 || response.status == 5) {
-                if (fs_1.default.existsSync(requestFilePath)) {
-                    fs_1.default.unlinkSync(requestFilePath);
-                }
-                console.log(chalk_1.default.red("You have exceeded the limit of verification attempts.\nPlease try again after some time."));
-            }
-            else {
-                console.log(chalk_1.default.red(response.message));
-            }
         }
+        catch (error) {
+            fail(errorMessage(error, "An error occurred."));
+        }
+        if (args.json && !args.xml && !args.text && !args.yaml) {
+            printJson(result.json(), Boolean(args.r), color);
+        }
+        else if (args.xml && !args.json && !args.text && !args.yaml) {
+            console.log(result.xml(color));
+        }
+        else if (args.yaml && !args.xml && !args.text && !args.json) {
+            console.log(result.yaml(color));
+        }
+        else if (args.text || args.json || args.xml || args.yaml) {
+            console.log(result.text(color, true));
+        }
+        else if (args.n && !args.e) {
+            console.log(args.r
+                ? result.getName()
+                : `${chalk_1.default.blue.bold("Name")}  :  ${chalk_1.default.green(result.getName())}`);
+        }
+        else if (args.e && !args.n) {
+            console.log(args.r
+                ? result.getEmailId()
+                : `${chalk_1.default.blue.bold("Email")}  :  ${chalk_1.default.green(result.getEmailId())}`);
+        }
+        else {
+            console.log(result.text(color, true));
+        }
+        return;
     }
-    else if (args.s && !args.bs && !args._.includes("login") && !args.i) {
-        if (!fs_1.default.existsSync(authKeyFilePath)) {
-            console.error(chalk_1.default.magenta.bold("Please login to your account."));
-            process.exit();
-        }
+    if (args.bs !== undefined && !args.i) {
+        const auth = loadAuthKey();
+        const numbers = String(args.bs).split(",");
         try {
-            const data = fs_1.default.readFileSync(authKeyFilePath, "utf8");
-            const jsonAuthKey = JSON.parse(data);
-            const countryCode = jsonAuthKey.phones?.[0]?.countryCode ||
-                jsonAuthKey.parsedCountryCode ||
-                "IN";
-            const installationId = jsonAuthKey.installationId;
-            const domain = jsonAuthKey.domain ?? undefined;
-            const search_result = await (0, search_js_1.search)({
-                number: String(args.s),
-                countryCode,
-                installationId,
-                domain,
+            const result = await (0, search_js_1.bulkSearch)({
+                numbers,
+                countryCode: resolveSearchCountry(auth, args.country, numbers),
+                installationId: String(auth.installationId),
+                domain: auth.domain ?? undefined,
+                retry,
             });
-            if (args.json || args.xml || args.text || args.yaml) {
-                if (args.json && !args.xml && !args.text && !args.yaml) {
-                    if (args.r) {
-                        console.log(!args.nc
-                            ? (0, json_colorizer_1.default)(JSON.stringify(search_result.json()), {
-                                colors: {
-                                    STRING_KEY: "blue",
-                                    STRING_LITERAL: "green",
-                                    NUMBER_LITERAL: "magenta",
-                                },
-                            })
-                            : JSON.stringify(search_result.json()));
-                    }
-                    else {
-                        console.log(!args.nc
-                            ? (0, json_colorizer_1.default)(JSON.stringify(search_result.json()), {
-                                pretty: true,
-                                colors: {
-                                    STRING_KEY: "blue",
-                                    STRING_LITERAL: "green",
-                                    NUMBER_LITERAL: "magenta",
-                                },
-                            })
-                            : JSON.stringify(search_result.json(), null, 2));
-                    }
-                }
-                else if (args.xml && !args.json && !args.text && !args.yaml) {
-                    console.log(search_result.xml(!args.nc));
-                }
-                else if (args.yaml && !args.xml && !args.text && !args.json) {
-                    console.log(search_result.yaml(!args.nc));
-                }
-                else {
-                    console.log(search_result.text(!args.nc, true));
-                }
-            }
-            else {
-                if (args.n && !args.r && !args.e) {
-                    console.log(chalk_1.default.blue.bold("Name"), " : ", chalk_1.default.green(search_result.getName()));
-                }
-                else if (args.n && args.r && !args.e) {
-                    console.log(search_result.getName());
-                }
-                else if (!args.n && !args.r && args.e) {
-                    console.log(chalk_1.default.blue.bold("Email"), " : ", chalk_1.default.green(search_result.getEmailId()));
-                }
-                else if (!args.n && args.r && args.e) {
-                    console.log(search_result.getEmailId());
-                }
-                else {
-                    console.log(search_result.text(!args.nc, true));
-                }
-            }
+            printJson(result, Boolean(args.r), color);
         }
         catch (error) {
-            if (error instanceof Error) {
-                console.log(chalk_1.default.red(error.message));
-            }
-            else {
-                console.log(chalk_1.default.red("An error occurred."));
-            }
-            process.exit(1);
+            fail(errorMessage(error, "An error occurred."));
         }
+        return;
     }
-    else if (args.bs && !args._.includes("login") && !args.i) {
-        if (!fs_1.default.existsSync(authKeyFilePath)) {
-            console.error(chalk_1.default.magenta.bold("Please login to your account."));
-            process.exit(1);
+    if (args.i && args.s === undefined) {
+        const auth = loadAuthKey();
+        if (args.r) {
+            console.log(auth.installationId);
         }
-        try {
-            const data = fs_1.default.readFileSync(authKeyFilePath, "utf8");
-            const jsonAuthKey = JSON.parse(data);
-            const countryCode = jsonAuthKey.phones?.[0]?.countryCode ||
-                jsonAuthKey.parsedCountryCode ||
-                "IN";
-            const installationId = jsonAuthKey.installationId;
-            const domain = jsonAuthKey.domain ?? undefined;
-            const searchResult = await (0, search_js_1.bulkSearch)(String(args?.bs), countryCode, installationId, domain);
-            if (args.r) {
-                console.log(!args.nc
-                    ? (0, json_colorizer_1.default)(JSON.stringify(searchResult), {
-                        colors: {
-                            STRING_KEY: "blue",
-                            STRING_LITERAL: "green",
-                            NUMBER_LITERAL: "magenta",
-                        },
-                    })
-                    : JSON.stringify(searchResult));
-            }
-            else {
-                console.log(!args.nc
-                    ? (0, json_colorizer_1.default)(JSON.stringify(searchResult), {
-                        pretty: true,
-                        colors: {
-                            STRING_KEY: "blue",
-                            STRING_LITERAL: "green",
-                            NUMBER_LITERAL: "magenta",
-                        },
-                    })
-                    : JSON.stringify(searchResult, null, 2));
-            }
+        else if (!color) {
+            console.log("Your InstallationId : " + auth.installationId);
         }
-        catch (error) {
-            if (error instanceof Error) {
-                console.log(chalk_1.default.red(error.message));
-            }
-            else {
-                console.log(chalk_1.default.red("An error occurred."));
-            }
-            process.exit(1);
+        else {
+            console.log(chalk_1.default.blue.bold("Your InstallationId") +
+                " : " +
+                chalk_1.default.green(auth.installationId));
         }
+        return;
     }
-    else if (args.i && !args.s) {
-        if (!fs_1.default.existsSync(authKeyFilePath)) {
-            console.error(chalk_1.default.magenta.bold("Please login to your account."));
-            process.exit(1);
-        }
-        try {
-            const data = fs_1.default.readFileSync(authKeyFilePath, "utf8");
-            const jsonAuthKey = JSON.parse(data);
-            // let countryCode = jsonAuthKey.phones[0].countryCode;
-            const installationId = jsonAuthKey.installationId;
-            if (args.r) {
-                console.log(installationId);
-            }
-            else {
-                args.nc
-                    ? console.log("Your InstallationId : " + installationId)
-                    : console.log(chalk_1.default.blue.bold("Your InstallationId") +
-                        " : " +
-                        chalk_1.default.green(installationId));
-            }
-        }
-        catch (error) {
-            if (error instanceof Error) {
-                console.log(chalk_1.default.red(error.message));
-            }
-            else {
-                console.log(chalk_1.default.red("An error occurred."));
-            }
-            process.exit(1);
-        }
-    }
-    else {
-        console.log(`Usage:
+    console.log(`Usage:
 ${chalk_1.default.green("truecallerjs")} login (Login to truecaller).
 ${chalk_1.default.green("truecallerjs")} login -i (Import InstallationId).
 ${chalk_1.default.green("truecallerjs")} -s [number] (command to search a number).
 
-Options:
-      --version           Show version number                          [boolean]
-  -s, --search            To search caller name and related information of a num
-                          ber
-  -r, --raw               Print's raw output                           [boolean]
-      --bulksearch, --bs  Make a bulk number search
-  -n, --name              Print's user name of phone number            [boolean]
-  -e, --email             Print's email assigned to the phonenumber    [boolean]
-      --json              print's  output in json                      [boolean]
-      --xml               print's  output in XML                       [boolean]
-      --yaml              Print's  output in YAML                      [boolean]
-      --text              Print's  output as plain text(TXT)           [boolean]
-      --nc, --no_color    Print without color                          [boolean]
-  -i, --installationid    Show InstallationId (use with login to import)
-  -v, --verbose           Show additional information                    [count]
-  -h, --help              Show help                                    [boolean]
+Run ${chalk_1.default.green("truecallerjs --help")} for all options.
 
   Repository => https://github.com/sumithemmadi/truecallerjs
   `);
-    }
 };
-runCLI();
+runCLI().catch((error) => {
+    fail(errorMessage(error, "An unexpected error occurred."));
+});

@@ -353,9 +353,15 @@ const phones_list = [
         model: "Samsung Galaxy M01 Core",
     },
 ];
-const getRandomDevice = () => {
-    const randomIndex = Math.floor(Math.random() * phones_list.length);
-    return phones_list[randomIndex];
-};
+function getRandomDevice() {
+    const bytes = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(bytes);
+    return { ...phones_list[bytes[0] % phones_list.length] };
+}
+/**
+ * Default device model for callers that do not supply one. It is picked once
+ * per process; persist a {@link DeviceIdentity} (see `createDevice()`) to keep
+ * the same identity across processes.
+ */
 const device = getRandomDevice();
-export { device };
+export { device, phones_list, getRandomDevice };

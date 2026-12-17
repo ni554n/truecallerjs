@@ -15,26 +15,24 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-import { login as loginFunction } from "./login.js";
-import { verifyOtp as verifyOtpFunction } from "./verifyOtp.js";
-import { search as searchFunction, bulkSearch as bulkSearchFunction, } from "./search.js";
-import { getCrossDomainToken as getCrossDomainTokenFunction, checkCredentials as checkCredentialsFunction, exchangeCredentials as exchangeCredentialsFunction, } from "./credentials.js";
+import { login } from "./login.js";
+import { verifyOtp } from "./verifyOtp.js";
+import { search, bulkSearch, Format } from "./search.js";
+import { getAccountPhoneNumbers, getCrossDomainToken, checkCredentials, exchangeCredentials, } from "./credentials.js";
+import { createDevice } from "./device.js";
 import { TruecallerApiError, normalizeApiError } from "./errors.js";
-export const login = loginFunction;
-export const verifyOtp = verifyOtpFunction;
-export const search = searchFunction;
-export const bulkSearch = bulkSearchFunction;
-export const getCrossDomainToken = getCrossDomainTokenFunction;
-export const checkCredentials = checkCredentialsFunction;
-export const exchangeCredentials = exchangeCredentialsFunction;
-export { TruecallerApiError, normalizeApiError };
+import { LoginStatus } from "./status.js";
+import { APP_VERSION, getKnownDomainForCountry, getPrivacyRegion, } from "./network.js";
+export { login, verifyOtp, search, bulkSearch, Format, getAccountPhoneNumbers, getCrossDomainToken, checkCredentials, exchangeCredentials, createDevice, TruecallerApiError, normalizeApiError, LoginStatus, APP_VERSION, getKnownDomainForCountry, getPrivacyRegion, };
 const truecallerjs = {
     login,
     verifyOtp,
     search,
     bulkSearch,
+    getAccountPhoneNumbers,
     getCrossDomainToken,
     checkCredentials,
     exchangeCredentials,
+    createDevice,
 };
 export default truecallerjs;

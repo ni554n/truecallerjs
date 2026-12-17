@@ -1,9 +1,5 @@
 "use strict";
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // MIT License
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.verifyOtp = void 0;
 // Copyright (c) 2021 Emmadi Sumith Kumar
@@ -23,7 +19,6 @@ exports.verifyOtp = void 0;
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 const awesome_phonenumber_1 = require("awesome-phonenumber");
-const axios_1 = __importDefault(require("axios"));
 const network_js_1 = require("./network.js");
 /**
  * Verifying mobile number with OTP
@@ -42,22 +37,26 @@ async function verifyOtp(phonenumber, json_data, otp) {
     if (!pn.valid) {
         throw new Error("Phone number should be in international format.");
     }
+    if (!json_data?.requestId) {
+        throw new TypeError("verifyOtp needs the login() response, which carries the requestId.");
+    }
+    const code = String(otp ?? "").trim();
+    if (!/^\d{4,8}$/.test(code)) {
+        throw new TypeError("The OTP must be the numeric code you received.");
+    }
     const postData = {
         requestId: json_data.requestId,
         phoneNumber: pn.number.significant,
         countryCode: pn.regionCode,
         dialingCode: pn.countryCode,
-        token: otp,
+        token: code,
         verifiedSim: null,
         simSubscriptionIds: [],
     };
-    const options = {
+    return (0, network_js_1.requestJson)(`${(0, network_js_1.accountBaseUrl)(json_data.domain)}/v1/verifyOnboardingOtp`, {
         method: "POST",
         headers: (0, network_js_1.baseHeaders)(),
-        url: `${(0, network_js_1.accountBaseUrl)(json_data?.domain)}/v1/verifyOnboardingOtp`,
-        data: postData,
-    };
-    const res = await (0, axios_1.default)(options);
-    return res.data;
+        body: postData,
+    });
 }
 exports.verifyOtp = verifyOtp;

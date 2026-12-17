@@ -43,6 +43,17 @@ interface SearchData {
     /** Number of retries on HTTP 429 rate limits. Defaults to 0. */
     retry?: number;
 }
+interface BulkSearchOptions {
+    /** Comma-separated phone numbers, or an array of them. */
+    numbers: string | string[];
+    /** Default region for numbers not in international (E.164) format. */
+    countryCode: string;
+    installationId: string;
+    domain?: string;
+    token?: string;
+    /** Number of retries on HTTP 429 rate limits. Defaults to 0. */
+    retry?: number;
+}
 interface BulkSearchData {
     data: Data[];
 }
@@ -78,13 +89,14 @@ declare class Format {
  */
 declare function search(searchData: SearchData): Promise<Format>;
 /**
- * Bulk search on truecallerjs
- * @name bulkSearch
- * @function truecallerjs.bulkSearch(phoneNumbers,countryCode,installationId)
- * @param {String} phoneNumbers phone number separted with coma.
- * @param {String} installationId 6-digits OTP .
- * @return {Object} It contains phone numbers information in a array
+ * Bulk search: look up several phone numbers in one request.
+ *
+ * Call it with an options object:
+ *   bulkSearch({ numbers: ["+14155550123", "9912345678"], countryCode: "IN", installationId })
+ * or with the original positional form:
+ *   bulkSearch("+14155550123,9912345678", "IN", installationId, domain)
  */
+declare function bulkSearch(options: BulkSearchOptions): Promise<BulkSearchData>;
 declare function bulkSearch(phoneNumbers: string, regionCode: string, installationId: string, domain?: string): Promise<BulkSearchData>;
-export { search, bulkSearch };
-export type { SearchData, BulkSearchData, Data, Address, InternetAddress };
+export { search, bulkSearch, Format };
+export type { SearchData, BulkSearchOptions, BulkSearchData, Data, Address, InternetAddress, CountryDetails, };

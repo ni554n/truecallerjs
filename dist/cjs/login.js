@@ -1,8 +1,5 @@
 "use strict";
 // MIT License
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.login = void 0;
 // Copyright (c) 2021 Emmadi Sumith Kumar
@@ -21,7 +18,6 @@ exports.login = void 0;
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-const axios_1 = __importDefault(require("axios"));
 const awesome_phonenumber_1 = require("awesome-phonenumber");
 const phones_js_1 = require("./data/phones.js");
 const network_js_1 = require("./network.js");
@@ -45,9 +41,17 @@ async function login(phoneNumber, options = {}) {
         dialingCode: pn.countryCode,
         sequenceNo: options.sequenceNo ?? 1,
         changeNumber: options.changeNumber ?? false,
-        region: (0, network_js_1.getPrivacyRegion)(pn.regionCode),
-        installationDetails: (0, network_js_1.buildInstallationDetails)(phones_js_1.device, {
-            deviceId: options.deviceId,
+        region: options.region ??
+            (0, network_js_1.getPrivacyRegion)(pn.regionCode, {
+                regionCConsent: options.regionCConsent,
+            }),
+        installationDetails: (0, network_js_1.buildInstallationDetails)({
+            manufacturer: options.device?.manufacturer ??
+                options.manufacturer ??
+                phones_js_1.device.manufacturer,
+            model: options.device?.model ?? options.model ?? phones_js_1.device.model,
+        }, {
+            deviceId: options.device?.deviceId ?? options.deviceId,
             osVersion: options.osVersion,
         }),
     };
@@ -56,13 +60,11 @@ async function login(phoneNumber, options = {}) {
         headers["X-TC-Token"] = options.tcToken;
     }
     const auth = (0, network_js_1.applyAuth)(headers, {}, options.token);
-    const res = await (0, axios_1.default)({
+    return (0, network_js_1.requestJson)(postUrl, {
         method: "POST",
         headers: auth.headers,
         params: auth.params,
-        url: postUrl,
-        data,
+        body: data,
     });
-    return res.data;
 }
 exports.login = login;

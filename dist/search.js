@@ -16,13 +16,24 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 import { parsePhoneNumber } from "awesome-phonenumber";
-import { Builder } from "xml2js";
+import { buildXml } from "./xml.js";
 import { jsonToPlainText } from "json-to-plain-text";
 import { stringify as yamlStringify } from "json-to-pretty-yaml";
 import { countries } from "./data/countries.js";
-import { applyAuth, searchBaseUrl, USER_AGENT } from "./network.js";
+import { applyAuth, requireCredential, searchBaseUrl, USER_AGENT, } from "./network.js";
 import { decodeSearchResponse } from "./protobuf.js";
-import { createApiError, normalizeApiError, } from "./errors.js";
+import { createApiError, normalizeApiError } from "./errors.js";
+const UNKNOWN_COUNTRY = {
+    name: "unknown",
+    native: "unknown",
+    phone: [],
+    continent: "unknown",
+    capital: "unknown",
+    currency: [],
+    languages: [],
+    flag: "",
+    flagURL: "",
+};
 function searchHeaders() {
     return {
         "accept-encoding": "gzip",
@@ -35,6 +46,30 @@ function configuredCountryCode(countryCode, fallback) {
 }
 function sleep(milliseconds) {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+/**
+ * Runs `attempt`, waiting out HTTP 429 rate limits up to `retries` times. The
+ * delay honours Retry-After, then the API's nextCallDuration, then backs off
+ * exponentially; each wait is capped at 60 seconds.
+ */
+async function withRateLimitRetry(retries, attempt) {
+    const maxRetries = Math.max(0, Math.floor(retries));
+    for (let tries = 0;; tries += 1) {
+        try {
+            return await attempt();
+        }
+        catch (error) {
+            const apiError = normalizeApiError(error);
+            if (apiError.status === 429 && tries < maxRetries) {
+                const retrySeconds = apiError.retryAfter ??
+                    apiError.nextCallDuration ??
+                    Math.min(2 ** tries, 8);
+                await sleep(Math.min(retrySeconds * 1000, 60_000));
+                continue;
+            }
+            throw apiError;
+        }
+    }
 }
 async function fetchSearch(baseUrl, path, params, headers) {
     const url = new URL(`${baseUrl}${path}`);
@@ -67,9 +102,7 @@ class Format {
     }
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     xml(color = false) {
-        const builder = new Builder();
-        const xml = builder.buildObject(JSON.parse(JSON.stringify(this.json())));
-        return xml;
+        return buildXml(JSON.parse(JSON.stringify(this.json())));
     }
     yaml(color = false) {
         return yamlStringify(JSON.parse(JSON.stringify(this.json())), color);
@@ -107,27 +140,11 @@ class Format {
         return "unknown email";
     }
     getCountryDetails() {
-        const data = this.json()?.data;
-        if (data && data.length > 0) {
-            const addresses = data[0]?.addresses;
-            if (addresses && addresses.length > 0) {
-                const countryCode = addresses[0]?.countryCode;
-                if (countryCode) {
-                    return countries[countryCode];
-                }
-            }
-        }
-        return {
-            name: "unknown",
-            native: "unknwon",
-            phone: [],
-            continent: "unknwon",
-            capital: "unknwon",
-            currency: ["unknwon"],
-            languages: ["unknwon"],
-            flag: "🇦🇩",
-            flagURL: "unknwon",
-        };
+        const countryCode = this.json()?.data?.[0]?.addresses?.[0]?.countryCode;
+        const details = countryCode
+            ? countries[String(countryCode).toUpperCase()]
+            : undefined;
+        return details ?? { ...UNKNOWN_COUNTRY };
     }
 }
 /**
@@ -159,58 +176,48 @@ async function search(searchData) {
         q: query,
         countryCode,
         type: String(searchData.type ?? 2),
-    }, searchData.token ?? searchData.installationId);
+    }, requireCredential(searchData.token ?? searchData.installationId, "installationId (or token)"));
     const baseUrl = searchBaseUrl(searchData.domain);
-    const retries = Math.max(0, searchData.retry ?? 0);
-    for (let attempt = 0;; attempt += 1) {
-        try {
-            const body = await fetchSearch(baseUrl, "/v2/search", auth.params, auth.headers);
-            const contacts = decodeSearchResponse(body);
-            return new Format({ data: contacts });
-        }
-        catch (error) {
-            const apiError = error;
-            if (apiError.status === 429 && attempt < retries) {
-                const retrySeconds = apiError.retryAfter ??
-                    apiError.nextCallDuration ??
-                    Math.min(2 ** attempt, 8);
-                await sleep(Math.min(retrySeconds * 1000, 60_000));
-                continue;
-            }
-            throw apiError;
-        }
-    }
+    return withRateLimitRetry(searchData.retry ?? 0, async () => {
+        const body = await fetchSearch(baseUrl, "/v2/search", auth.params, auth.headers);
+        const contacts = decodeSearchResponse(body);
+        return new Format({ data: contacts });
+    });
 }
-/**
- * Bulk search on truecallerjs
- * @name bulkSearch
- * @function truecallerjs.bulkSearch(phoneNumbers,countryCode,installationId)
- * @param {String} phoneNumbers phone number separted with coma.
- * @param {String} installationId 6-digits OTP .
- * @return {Object} It contains phone numbers information in a array
- */
-async function bulkSearch(phoneNumbers, regionCode, installationId, domain) {
-    const query = phoneNumbers
-        .split(",")
+async function bulkSearch(input, regionCode, installationId, domain) {
+    const options = typeof input === "string"
+        ? {
+            numbers: input,
+            countryCode: regionCode ?? "",
+            installationId: installationId ?? "",
+            domain,
+        }
+        : input;
+    const region = options.countryCode || undefined;
+    const numbers = Array.isArray(options.numbers)
+        ? options.numbers
+        : options.numbers.split(",");
+    const query = numbers
         .map((number) => number.trim())
         .filter((number) => number.length > 0)
         .map((number) => {
-        const pn = parsePhoneNumber(number, { regionCode });
+        const pn = parsePhoneNumber(number, { regionCode: region });
         return pn?.valid ? pn.number.e164 : number;
     })
         .join(",");
+    if (query.length === 0) {
+        throw new TypeError("bulkSearch needs at least one phone number.");
+    }
     const auth = applyAuth(searchHeaders(), {
         q: query,
-        countryCode: configuredCountryCode(regionCode, undefined),
+        countryCode: configuredCountryCode(options.countryCode, undefined),
         type: "14",
-    }, installationId);
-    try {
-        const body = await fetchSearch(searchBaseUrl(domain), "/v2/bulk", auth.params, auth.headers);
+    }, requireCredential(options.token ?? options.installationId, "installationId (or token)"));
+    const baseUrl = searchBaseUrl(options.domain);
+    return withRateLimitRetry(options.retry ?? 0, async () => {
+        const body = await fetchSearch(baseUrl, "/v2/bulk", auth.params, auth.headers);
         const contacts = decodeSearchResponse(body);
         return { data: contacts };
-    }
-    catch (error) {
-        throw normalizeApiError(error);
-    }
+    });
 }
-export { search, bulkSearch };
+export { search, bulkSearch, Format };

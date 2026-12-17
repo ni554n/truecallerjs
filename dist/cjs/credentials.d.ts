@@ -1,9 +1,12 @@
+import { type DeviceIdentity } from "./data/phones.js";
 interface TemporaryTokenResponse {
     token?: string | null;
     ttl?: number | null;
 }
 interface CheckCredentialsOptions {
     reason?: "received_unauthorized" | "restored_from_account_manager" | "restored_from_autobackup" | "restored_from_file";
+    /** Persistent device identity from `createDevice()`; overrides the fields below. */
+    device?: DeviceIdentity;
     deviceId?: string;
     model?: string;
     manufacturer?: string;
@@ -17,6 +20,15 @@ interface CheckCredentialsResponse {
     nextSuspensionCheck?: unknown;
     suspended?: boolean | null;
     userId?: number | null;
+    [key: string]: unknown;
+}
+interface AccountPhoneNumber {
+    countryCode?: string | null;
+    phoneNumber?: number | null;
+    priority?: number | null;
+}
+interface AccountPhoneNumbersResponse {
+    phones?: AccountPhoneNumber[] | null;
     [key: string]: unknown;
 }
 interface ExchangeCredentialsResponse {
@@ -38,5 +50,11 @@ declare function checkCredentials(installationId: string, options?: CheckCredent
  * Mirrors db.c / fb.i: POST /v1/credentials/exchange
  */
 declare function exchangeCredentials(installationId: string, domain?: string): Promise<ExchangeCredentialsResponse>;
-export { getCrossDomainToken, checkCredentials, exchangeCredentials, };
-export type { TemporaryTokenResponse, CheckCredentialsOptions, CheckCredentialsResponse, ExchangeCredentialsResponse, };
+/**
+ * Mirrors gb.h: GET /v1/phoneNumbers. Returns the phone numbers registered to
+ * the account, including each number's country, which is needed to search
+ * national-format numbers after importing an installationId.
+ */
+declare function getAccountPhoneNumbers(installationId: string, domain?: string): Promise<AccountPhoneNumbersResponse>;
+export { getAccountPhoneNumbers, getCrossDomainToken, checkCredentials, exchangeCredentials, };
+export type { TemporaryTokenResponse, CheckCredentialsOptions, CheckCredentialsResponse, ExchangeCredentialsResponse, AccountPhoneNumber, AccountPhoneNumbersResponse, };

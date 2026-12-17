@@ -1,3 +1,18 @@
+import type { LoginResponse } from "./login.js";
+/** Fields of the login() response that verifyOtp() needs. */
+type LoginRequestInfo = Pick<LoginResponse, "requestId" | "domain">;
+/** Response of /v1/verifyOnboardingOtp (TokenResponseDto). */
+interface VerifyOtpResponse {
+    status?: number;
+    message?: string | null;
+    installationId?: string | null;
+    ttl?: number | null;
+    userId?: number | null;
+    suspended?: boolean | null;
+    phones?: unknown[];
+    domain?: string | null;
+    [key: string]: unknown;
+}
 /**
  * Verifying mobile number with OTP
  *
@@ -10,5 +25,6 @@
  *
  * Follow this documentation for more details: https://github.com/sumithemmadi/truecallerjs/tree/main/docs
  */
-declare function verifyOtp(phonenumber: string, json_data: any, otp: string): Promise<object>;
+declare function verifyOtp(phonenumber: string, json_data: LoginRequestInfo, otp: string): Promise<VerifyOtpResponse>;
 export { verifyOtp };
+export type { VerifyOtpResponse, LoginRequestInfo };

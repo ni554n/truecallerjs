@@ -20,11 +20,15 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-export const APP_VERSION = "26.49.9";
-export const APP_VERSION_CODE = 2649009;
+import { createApiError, normalizeApiError } from "./errors.js";
+
+// Aligned to the decompiled Truecaller Android client (Google Play build).
+// BuildConfig.VERSION_NAME = "26.48.7", versionCode / lastUpdateInstallationVersion = 2648007.
+export const APP_VERSION = "26.48.7";
+export const APP_VERSION_CODE = 2648007;
 export const APP_MAJOR_VERSION = 26;
-export const APP_MINOR_VERSION = 49;
-export const APP_BUILD_VERSION = 9;
+export const APP_MINOR_VERSION = 48;
+export const APP_BUILD_VERSION = 7;
 export const APP_STORE = "GOOGLE_PLAY";
 export const CLIENT_SECRET = "lvc22mp3l1sfv6ujg83rd17btt";
 export const DEFAULT_OS_VERSION = "10";
@@ -76,13 +80,18 @@ const REGION_1_COUNTRIES = new Set([
   "SJ",
   "VA",
   "AX",
+  // Iceland is present in the APK's Region-1 list (defpackage/nuz.java case 13)
+  // but was missing from the library.
+  "IS",
 ]);
 
 /**
  * Maps the domain value returned by the account API / KnownDomain enum
  * to the regional endpoint variant.
  */
-export function normalizeDomain(domain?: string | null): KnownDomain | undefined {
+export function normalizeDomain(
+  domain?: string | null,
+): KnownDomain | undefined {
   if (!domain) {
     return undefined;
   }
@@ -141,11 +150,32 @@ export function searchBaseUrl(domain?: string | null): string {
   return "https://search5.truecaller.com";
 }
 
+/** Privacy regions accepted by the account backend (SendTokenRequestDto). */
+export type PrivacyRegion =
+  | "region-1"
+  | "region-c"
+  | "region-za"
+  | "region-br"
+  | "region-2";
+
 /**
- * Privacy region sent in SendTokenRequestDto. Mirrors wry.f -> ko00 rules.
+ * Privacy region sent in SendTokenRequestDto. Mirrors kly.f -> qh00.b in the
+ * APK, whose precedence is: Region C (US, consent-gated) > ZA > BR > Region 1 >
+ * Region 2 (rest of world).
+ *
+ * Region C only applies to US numbers once the user has accepted the Region C
+ * terms in-app ("region_c_accepted"). A library caller cannot assert that
+ * consent, so US defaults to region-2; pass `{ regionCConsent: true }` to opt a
+ * US number into region-c explicitly.
  */
-export function getPrivacyRegion(countryCode?: string | null): string {
+export function getPrivacyRegion(
+  countryCode?: string | null,
+  options?: { regionCConsent?: boolean },
+): PrivacyRegion {
   const country = String(countryCode ?? "").toUpperCase();
+  if (options?.regionCConsent && country === "US") {
+    return "region-c";
+  }
   if (country === "ZA") {
     return "region-za";
   }
@@ -158,13 +188,18 @@ export function getPrivacyRegion(countryCode?: string | null): string {
   return "region-2";
 }
 
+/**
+ * Random lowercase hex device ID, like Settings.Secure.ANDROID_ID. Uses the
+ * Web Crypto API (available in Node >=18, Workers, Deno, Bun and browsers).
+ */
 export function generateDeviceId(length = 16): string {
-  const chars = "0123456789abcdef";
+  const bytes = new Uint8Array(Math.ceil(length / 2));
+  globalThis.crypto.getRandomValues(bytes);
   let result = "";
-  for (let i = 0; i < length; i += 1) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  for (const byte of bytes) {
+    result += byte.toString(16).padStart(2, "0");
   }
-  return result;
+  return result.slice(0, length);
 }
 
 export interface DeviceInfo {
@@ -234,7 +269,9 @@ export function buildInstallationDetails(
   };
 }
 
-export function baseHeaders(extra?: Record<string, string>): Record<string, string> {
+export function baseHeaders(
+  extra?: Record<string, string>,
+): Record<string, string> {
   return {
     "content-type": "application/json; charset=UTF-8",
     "accept-encoding": "gzip",
@@ -252,7 +289,10 @@ export function applyAuth(
   headers: Record<string, string>,
   params: Record<string, string | number>,
   token?: string | null,
-): { headers: Record<string, string>; params: Record<string, string | number> } {
+): {
+  headers: Record<string, string>;
+  params: Record<string, string | number>;
+} {
   if (!token) {
     return { headers, params };
   }
@@ -266,4 +306,89 @@ export function applyAuth(
       encoding: "json",
     },
   };
+}
+
+/**
+ * Throws before any network call when no credential was supplied, instead of
+ * sending an unauthenticated request that the API rejects.
+ */
+export function requireCredential(
+  value: string | null | undefined,
+  name = "installationId",
+): string {
+  const credential = typeof value === "string" ? value.trim() : "";
+  if (credential.length === 0) {
+    throw new TypeError(
+      `A Truecaller ${name} is required. Log in (or import an existing installationId) first.`,
+    );
+  }
+  return credential;
+}
+
+export interface JsonRequestOptions {
+  method?: "GET" | "POST" | "PUT";
+  headers?: Record<string, string>;
+  params?: Record<string, string | number>;
+  body?: unknown;
+}
+
+/**
+ * Minimal `fetch`-based JSON transport used by the account/onboarding and
+ * credentials endpoints. Using the WHATWG `fetch` API (instead of axios) keeps
+ * the core library free of Node-only dependencies so it runs natively on
+ * Cloudflare Workers, Deno, Bun and browsers as well as Node.js (>=18).
+ */
+export async function requestJson<T = unknown>(
+  url: string,
+  options: JsonRequestOptions = {},
+): Promise<T> {
+  const target = new URL(url);
+  if (options.params) {
+    for (const [key, value] of Object.entries(options.params)) {
+      target.searchParams.set(key, String(value));
+    }
+  }
+
+  const headers: Record<string, string> = { ...(options.headers ?? {}) };
+  const init: RequestInit = {
+    method: options.method ?? "GET",
+    headers,
+  };
+
+  if (options.body !== undefined && init.method !== "GET") {
+    init.body = JSON.stringify(options.body);
+    if (!headers["content-type"] && !headers["Content-Type"]) {
+      headers["content-type"] = "application/json; charset=UTF-8";
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(target, init);
+  } catch (error: unknown) {
+    throw normalizeApiError(error);
+  }
+
+  const text = await response.text();
+  let data: unknown = text;
+  if (text.length > 0) {
+    try {
+      data = JSON.parse(text) as unknown;
+    } catch {
+      // Leave the raw text in place; error handling below reports it.
+    }
+  } else {
+    data = undefined;
+  }
+
+  if (!response.ok) {
+    throw createApiError(
+      response.status,
+      response.statusText,
+      response.headers,
+      data,
+    );
+  }
+
+  return data as T;
 }

@@ -20,13 +20,14 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import axios from "axios";
-import { device } from "./data/phones.js";
+import { device as defaultDevice, type DeviceIdentity } from "./data/phones.js";
 import {
   accountBaseUrl,
   applyAuth,
   baseHeaders,
   generateDeviceId,
+  requestJson,
+  requireCredential,
 } from "./network.js";
 
 interface TemporaryTokenResponse {
@@ -40,6 +41,8 @@ interface CheckCredentialsOptions {
     | "restored_from_account_manager"
     | "restored_from_autobackup"
     | "restored_from_file";
+  /** Persistent device identity from `createDevice()`; overrides the fields below. */
+  device?: DeviceIdentity;
   deviceId?: string;
   model?: string;
   manufacturer?: string;
@@ -54,6 +57,17 @@ interface CheckCredentialsResponse {
   nextSuspensionCheck?: unknown;
   suspended?: boolean | null;
   userId?: number | null;
+  [key: string]: unknown;
+}
+
+interface AccountPhoneNumber {
+  countryCode?: string | null;
+  phoneNumber?: number | null;
+  priority?: number | null;
+}
+
+interface AccountPhoneNumbersResponse {
+  phones?: AccountPhoneNumber[] | null;
   [key: string]: unknown;
 }
 
@@ -72,19 +86,15 @@ async function getCrossDomainToken(
   installationId: string,
   domain?: string,
 ): Promise<TemporaryTokenResponse> {
-  const auth = applyAuth(
-    baseHeaders(),
-    {},
-    installationId,
-  );
-  const res = await axios.get(
+  const auth = applyAuth(baseHeaders(), {}, requireCredential(installationId));
+  return requestJson<TemporaryTokenResponse>(
     `${accountBaseUrl(domain)}/v1/token/crossDomain`,
     {
+      method: "GET",
       headers: auth.headers,
       params: auth.params,
     },
   );
-  return res.data as TemporaryTokenResponse;
 }
 
 /**
@@ -94,24 +104,30 @@ async function checkCredentials(
   installationId: string,
   options: CheckCredentialsOptions = {},
 ): Promise<CheckCredentialsResponse> {
-  const auth = applyAuth(baseHeaders(), {}, installationId);
-  const res = await axios.post(
+  const auth = applyAuth(baseHeaders(), {}, requireCredential(installationId));
+  return requestJson<CheckCredentialsResponse>(
     `${accountBaseUrl(options.domain)}/v2.2/credentials/check`,
     {
-      reason: options.reason ?? "received_unauthorized",
-      device: {
-        deviceId: options.deviceId ?? generateDeviceId(16),
-        model: options.model ?? device.model,
-        manufacturer: options.manufacturer ?? device.manufacturer,
-      },
-      endpoint: null,
-    },
-    {
+      method: "POST",
       headers: auth.headers,
       params: auth.params,
+      body: {
+        reason: options.reason ?? "received_unauthorized",
+        device: {
+          deviceId:
+            options.device?.deviceId ??
+            options.deviceId ??
+            generateDeviceId(16),
+          model: options.device?.model ?? options.model ?? defaultDevice.model,
+          manufacturer:
+            options.device?.manufacturer ??
+            options.manufacturer ??
+            defaultDevice.manufacturer,
+        },
+        endpoint: null,
+      },
     },
   );
-  return res.data as CheckCredentialsResponse;
 }
 
 /**
@@ -121,15 +137,38 @@ async function exchangeCredentials(
   installationId: string,
   domain?: string,
 ): Promise<ExchangeCredentialsResponse> {
-  const res = await axios.post(
+  return requestJson<ExchangeCredentialsResponse>(
     `${accountBaseUrl(domain)}/v1/credentials/exchange`,
-    { installationId },
-    { headers: baseHeaders() },
+    {
+      method: "POST",
+      headers: baseHeaders(),
+      body: { installationId: requireCredential(installationId) },
+    },
   );
-  return res.data as ExchangeCredentialsResponse;
+}
+
+/**
+ * Mirrors gb.h: GET /v1/phoneNumbers. Returns the phone numbers registered to
+ * the account, including each number's country, which is needed to search
+ * national-format numbers after importing an installationId.
+ */
+async function getAccountPhoneNumbers(
+  installationId: string,
+  domain?: string,
+): Promise<AccountPhoneNumbersResponse> {
+  const auth = applyAuth(baseHeaders(), {}, requireCredential(installationId));
+  return requestJson<AccountPhoneNumbersResponse>(
+    `${accountBaseUrl(domain)}/v1/phoneNumbers`,
+    {
+      method: "GET",
+      headers: auth.headers,
+      params: auth.params,
+    },
+  );
 }
 
 export {
+  getAccountPhoneNumbers,
   getCrossDomainToken,
   checkCredentials,
   exchangeCredentials,
@@ -139,4 +178,6 @@ export type {
   CheckCredentialsOptions,
   CheckCredentialsResponse,
   ExchangeCredentialsResponse,
+  AccountPhoneNumber,
+  AccountPhoneNumbersResponse,
 };

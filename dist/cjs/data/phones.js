@@ -1,7 +1,7 @@
 "use strict";
 // MIT License
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.device = void 0;
+exports.getRandomDevice = exports.phones_list = exports.device = void 0;
 // Copyright (c) 2021 Emmadi Sumith Kumar
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -356,9 +356,17 @@ const phones_list = [
         model: "Samsung Galaxy M01 Core",
     },
 ];
-const getRandomDevice = () => {
-    const randomIndex = Math.floor(Math.random() * phones_list.length);
-    return phones_list[randomIndex];
-};
+exports.phones_list = phones_list;
+function getRandomDevice() {
+    const bytes = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(bytes);
+    return { ...phones_list[bytes[0] % phones_list.length] };
+}
+exports.getRandomDevice = getRandomDevice;
+/**
+ * Default device model for callers that do not supply one. It is picked once
+ * per process; persist a {@link DeviceIdentity} (see `createDevice()`) to keep
+ * the same identity across processes.
+ */
 const device = getRandomDevice();
 exports.device = device;

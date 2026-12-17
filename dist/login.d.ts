@@ -1,3 +1,4 @@
+import { type DeviceIdentity } from "./data/phones.js";
 interface LoginResponse {
     status: number;
     message?: string | null;
@@ -18,12 +19,23 @@ interface LoginResponse {
 }
 interface LoginOptions {
     domain?: string;
+    /**
+     * Persistent device identity from `createDevice()`. Reuse the same one for
+     * every call on an account; it overrides deviceId/manufacturer/model.
+     */
+    device?: DeviceIdentity;
     deviceId?: string;
+    manufacturer?: string;
+    model?: string;
     osVersion?: string;
     sequenceNo?: number;
     changeNumber?: boolean;
     tcToken?: string;
     token?: string;
+    /** Explicit privacy region override (e.g. "region-c" for consenting US users). */
+    region?: string;
+    /** Opt a US number into Region C (requires in-app consent on a real device). */
+    regionCConsent?: boolean;
 }
 /**
  * Login to Truecaller.

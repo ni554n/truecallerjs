@@ -359,11 +359,28 @@ const phones_list = [
   },
 ];
 
-const getRandomDevice = (): { manufacturer: string; model: string } => {
-  const randomIndex = Math.floor(Math.random() * phones_list.length);
-  return phones_list[randomIndex];
-};
+interface DeviceModel {
+  manufacturer: string;
+  model: string;
+}
 
-const device = getRandomDevice();
+/** A persistent device identity: reuse it for every call on one account. */
+interface DeviceIdentity extends DeviceModel {
+  deviceId: string;
+}
 
-export { device };
+function getRandomDevice(): DeviceModel {
+  const bytes = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(bytes);
+  return { ...phones_list[bytes[0] % phones_list.length] };
+}
+
+/**
+ * Default device model for callers that do not supply one. It is picked once
+ * per process; persist a {@link DeviceIdentity} (see `createDevice()`) to keep
+ * the same identity across processes.
+ */
+const device: DeviceModel = getRandomDevice();
+
+export { device, phones_list, getRandomDevice };
+export type { DeviceModel, DeviceIdentity };
